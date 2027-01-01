@@ -80,6 +80,13 @@ main{scroll-margin-top:72px;max-width:1152px;margin:auto;padding:28px 16px 56px;
 .side p{margin-top:6px}.side button,.side .btn{margin-top:14px}
 .btn{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border-radius:8px;background:var(--red);color:#fff;text-decoration:none;font-weight:600}
 
+/* 지금 추천 */
+#live{max-width:1120px;margin:20px auto 0;padding:18px 20px;background:var(--sea);color:#fff;border-radius:16px}
+#live h2 small,#live .soft,#live .now{color:#c6e0dd}
+#live ol{list-style:none;margin-top:6px}#live li{padding:10px 0;border-bottom:1px solid #ffffff2e}
+#live li b{display:block;font-size:18px;line-height:1.4}#live li span{display:block}#live .soft{font-size:.94em}
+#live .now{font-size:14px;margin-top:10px}#live button.w{border-color:#ffd27a}
+
 /* 첫 판 따라하기 */
 .step{background:var(--tint);border-radius:16px;padding:22px}
 .when{font-weight:600;color:var(--link);display:flex;justify-content:space-between;margin-bottom:4px}.when span{color:var(--soft);font-weight:400}
@@ -180,3 +187,4 @@ html.mini{color-scheme:dark;background:transparent;height:100%;overflow:hidden;f
 .mini #q{margin-top:10px;min-height:42px;font-size:16px}
 .folded nav,.folded main,.folded #envbar{display:none}
 .mini #win:not([hidden])~#turnbar{top:42px}.mini main{scroll-margin-top:96px}
+.mini #live{margin:10px 12px 0;padding:12px 14px}.mini #live li{padding:8px 0}.mini #live li b{font-size:16px}.mini #live .now{font-size:13px}.folded #live{display:none}
