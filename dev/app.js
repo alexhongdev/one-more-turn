@@ -10,7 +10,7 @@
   const TABS = ['first', 'guide', 'land', 'victory', 'cards', 'notes', 'setup'];
   // 이번 판만의 설정. off 꺼 둔 승리, last 마지막 턴(0 은 모름), from 첫 턴, era 시작 시대, calm 야만인 없음, modes 게임 모드, mp 멀티플레이
   const plain = () => ({ off: [], last: 0, from: 1, era: 'ANCIENT', calm: false, modes: [], mp: false });
-  const fresh = () => ({ turn: 1, speed: 'standard', ed: 'gs', diff: 'chief', goal: '', done: {}, ans: {}, notes: [], draft: '', auto: true, start: {}, step: 0, civ: 'ROME', lang: 'en', seen: '', link: '', ...plain() });
+  const fresh = () => ({ turn: 1, speed: 'standard', ed: 'gs', diff: 'chief', goal: '', done: {}, ans: {}, notes: [], draft: '', auto: true, start: {}, step: 0, civ: 'ROME', lang: 'en', seen: '', link: '', kept: null, size: '1.0', clear: '1.0', ...plain() });
 
   let S = fresh();
   try { S = { ...S, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch (e) {}
@@ -20,7 +20,7 @@
   const esc = t => String(t).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
   const view = $('#view');
   let q = '', cat = '', askReset = false, folded = false, shown = '', drawn = '';
-  let csv = null, link = null, game = null, landNow = null, mod = '', past = {}; // 게임과 연결됐을 때만 채워져요
+  let csv = null, link = null, game = null, landNow = null, mod = '', auto = '', past = {}; // 게임과 연결됐을 때만 채워져요
   let peek = null; // 길잡이에서 다른 시기를 미리 보는 중. 턴은 게임을 따라가니까 안 바꿔요
   const synced = () => !!GAME && S.auto;
   let liveHtml = '', pan = null; // pan: 지도를 잡고 끄는 중
@@ -313,7 +313,13 @@
   // ── 설정 ──
   const pick = (id, obj, v) => `<select id="${id}">${Object.entries(obj).map(([k, n]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${Array.isArray(n) ? n[0] : n}</option>`).join('')}</select>`;
   const civs = () => Object.fromEntries(Object.entries({ ...(CIV_NAMES[S.civ] ? {} : { [S.civ]: ['목록에 없는 문명'] }), ...CIV_NAMES }).map(([k, [ko, en]]) => [k, S.lang === 'en' && en ? `${ko} (${en})` : ko]));
-  const setup = () => `<h2>판 설정</h2><p class="lead">${landNow ? '게임에서 읽어서 저절로 맞췄어요.' : '게임을 시작할 때 고른 것과 똑같이 맞춰 주세요.'}</p>
+  // 이 프로그램 자체의 설정. 오버레이에서만 보여요
+  const SIZES = { '0.9': '작게', '1.0': '보통', '1.15': '크게', '1.3': '아주 크게' }, CLEARS = { '1.0': '안 비침', '0.9': '조금 비침', '0.8': '비침', '0.65': '많이 비침' };
+  const program = () => !GAME ? '' : `<h2>프로그램 설정</h2>
+    ${!auto || auto === 'never' ? '' : `<div class="field"><label class="check"><input type="checkbox" id="with-game" ${auto === 'on' ? 'checked' : ''}> 문명 6 실행하면 자동으로 켜짐</label><p class="hint">${auto === 'on' ? '컴퓨터를 켜면 화면 없이 기다리다가, 문명 6을 켜면 나오고 끄면 들어가요. 닫기를 눌러도 다음 게임 때 다시 나와요. 완전히 끄려면 시계 옆 육각형 그림을 오른쪽 클릭해요.' : '켜면 컴퓨터를 켤 때 화면 없이 같이 켜져서 문명 6을 기다려요.'}</p></div>`}
+    <div class="field"><label for="size">글자 크기</label>${pick('size', SIZES, S.size)}</div>
+    <div class="field"><label for="clear">창 비침</label>${pick('clear', CLEARS, S.clear)}<p class="hint">뒤에 있는 게임 화면이 비쳐 보여요.</p></div>`;
+  const setup = () => `${program()}<h2>판 설정</h2><p class="lead">${landNow ? '게임에서 읽어서 저절로 맞췄어요.' : '게임을 시작할 때 고른 것과 똑같이 맞춰 주세요.'}</p>
     <div class="field"><label for="civ">내 문명</label>${pick('civ', civs(), S.civ)}<p class="hint">문명마다 좋은 점과 어울리는 승리가 달라져요.</p></div>
     <div class="field"><label for="lang">게임 언어</label>${pick('lang', { en: '영어 (영어 이름도 같이 보기)', ko: '한국어 (한글만 보기)' }, S.lang)}</div>
     <div class="field"><label for="ed">게임 버전</label>${pick('ed', ED, S.ed)}<p class="hint">확장팩이 없으면 기본판이에요. 외교 승리는 몰려드는 폭풍에만 있어요.</p></div>
@@ -350,7 +356,8 @@
     if (d.cat != null) { cat = d.cat; redraw(); }
     if (d.del) { S.notes.splice(+d.del, 1); save(); redraw(); }
     if (d.win === 'close') GAME?.close();
-    if (d.win === 'fold') { folded = !folded; document.documentElement.classList.toggle('folded', folded); b.textContent = folded ? '펴기' : '접기'; GAME?.fold(folded); }
+    if (d.win === 'setup') location.hash = tab() === 'setup' ? '' : '#setup';
+    if (d.win === 'fold') { folded = !folded; document.documentElement.classList.toggle('folded', folded); b.textContent = folded ? '펴기' : '접기'; GAME?.fold(folded); live(); }
     if (d.act === 'add') { const t = $('#draft').value.trim(); if (!t) return; S.notes.unshift({ turn: S.turn, text: t }); S.draft = ''; save(); redraw('draft'); }
     if (d.act === 'copy') navigator.clipboard.writeText(S.notes.map(n => `${n.turn}턴: ${n.text}`).join('\n')).then(() => $('#msg').textContent = '복사했어요.', () => $('#msg').textContent = '복사가 막혔어요. 아래 글을 직접 선택해서 복사해 주세요.');
     if (d.act === 'askreset') { askReset = true; redraw(); }
@@ -388,6 +395,14 @@
     const { b, r, k } = view_(svg); zoom('land', e.deltaY > 0 ? 1.2 : 1 / 1.2, [b.x + b.width / 2 + (e.clientX - r.left - r.width / 2) * k, b.y + b.height / 2 + (e.clientY - r.top - r.height / 2) * k]);
   }, { passive: false });
   addEventListener('resize', () => { if (tab() === 'land') { eye.land.of = ''; draw(true); } });
+  const look = () => { document.documentElement.style.setProperty('--clear', S.clear); GAME?.size?.(S.size); };
+  // 판이 끝났거나(시작 화면, 게임 끔) 아직 안 켰으면 처음 상태로 돌아가요. 메모와 프로그램 설정은 남겨요.
+  // 직접 고른 승리와 체크는 잠깐 간직했다가, 저장한 판을 다시 불러오면 돌려줘요.
+  function clean() {
+    if (S.seen && S.turn - S.from > 1) S.kept = { civ: S.seen, turn: S.turn, goal: S.goal, done: S.done, near: S.start.near };
+    pan = null; newGame(); const { civ, speed, diff } = fresh(); S = { ...S, civ, speed, diff, turn: 1, seen: '' }; peek = null; past = {}; eye.tip = {}; eye.land = {};
+    save(); top_(); if (['guide', 'land', 'victory'].includes(tab())) location.hash = '#first'; if (tab() !== 'notes') draw();
+  }
   const newGame = () => { S = { ...S, goal: '', done: {}, ans: {}, start: {}, step: 0, ...plain() }; };
   document.addEventListener('input', e => {
     const t = e.target;
@@ -401,6 +416,8 @@
     if (['ed', 'speed', 'diff', 'civ', 'lang'].includes(t.id)) { S[t.id] = t.value; save(); top_(); redraw(t.id); live(); }
     if (t.id === 'turn') t.value = S.turn;
     if (t.dataset.vic) { S.off = S.off.filter(k => k !== t.dataset.vic); if (!t.checked) S.off.push(t.dataset.vic); save(); redraw(t.id); }
+    if (t.id === 'with-game') GAME.auto(t.checked ? 'on' : 'off').then(x => { auto = x; redraw(t.id); });
+    if (['size', 'clear'].includes(t.id)) { S[t.id] = t.value; save(); look(); redraw(t.id); }
     if (t.id === 'auto') { S.auto = t.checked; save(); sync(); }
   });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') $('#word').hidden = true; });
@@ -421,7 +438,7 @@
     else if (past.turn !== link.turn) past = { civ: link.civ, turn: link.turn, before: past.now };
     past.now = link.civics.length;
     return {
-      civ: link.civ, speed: link.speed, turn: link.turn, age: link.turn - link.first + 1, cities: cities.length, pop: cities.reduce((a, c) => a + c.pop, 0), popTurns: 0, built, land: true,
+      civ: link.civ, speed: link.speed, turn: link.turn, age: link.turn - link.first + 1, needs: link.needs || {}, cities: cities.length, pop: cities.reduce((a, c) => a + c.pop, 0), popTurns: 0, built, land: true,
       gold: link.gold == null ? null : Math.round(link.gold), goldPer: link.goldPer, improved: mine.filter(q => q.i).length, settlers: units.filter(u => u.founds).length,
       techs: link.techs.length, civics: link.civics.length, newTech: false, newCivic: past.now > past.before, known: link.techs, tech: link.tech, noTech: cities.length > 0 && !link.tech,
       making: cities.filter(c => c.making).map(c => ({ city: c.name, item: c.making, left: c.turns > 0 ? c.turns : null })), idle: cities.filter(c => !c.making),
@@ -430,9 +447,11 @@
   }
 
   function sync() {
-    const g = game = mix();
+    const was = game, g = game = mix();
+    if (GAME && S.auto && !g && (was || S.seen)) clean();
     if (g && S.auto) {
       if (S.seen && S.seen !== g.civ || (g.age ?? g.turn) <= 2 && S.turn - S.from > 2) newGame(); // 새 판을 시작했어요
+      if (!S.seen && S.kept) { const k = S.kept; if (k.civ === g.civ && (g.age ?? g.turn) > 2 && Math.abs(k.turn - g.turn) <= 10) { S.goal = k.goal; S.done = k.done; if (k.near === 0) S.start.near = 0; } S.kept = null; }
       if (S.turn !== g.turn) peek = null;
       S.seen = S.civ = g.civ; S.turn = g.turn;
       if (SPEED[g.speed]) S.speed = g.speed;
@@ -477,11 +496,14 @@
     const here = ['first', 'guide'].includes(tab()), g = game; told = new Set();
     $('#linkbox').innerHTML = here && S.auto ? linkBox() : '';
     if (pan) return; // 지도를 끄는 동안에는 기다려요
-    const box = $('#live'); box.hidden = !g || !S.auto || !here; if (box.hidden) { box.innerHTML = liveHtml = ''; return; }
+    const box = $('#live'), one = $('#top1'); one.hidden = !folded || !g || !S.auto;
+    const tips = g && S.auto && (here || folded) ? coach(g, { r: rate(), level: level(), p: plan(S.start, level(), S.civ, rules()), land: landNow, now: rules() }) : [];
+    if (!one.hidden) { one.innerHTML = `<b>${+g.turn}턴</b> ${nm(esc(tips[0].t))}`; told = new Set(); }
+    box.hidden = !g || !S.auto || !here; if (box.hidden) { box.innerHTML = liveHtml = ''; return; }
     let drew = false; // 지도는 제일 급한 것 하나에만 그려요
     const tip = x => { const map = !drew && x.map; drew ||= !!map; const say = f => f(esc(x.how.replace('{별}', map ? '그림의 별 자리예요. ' : ''))); return `<li><b>${nm(esc(x.t))}</b><span>${say(easy)}</span>${map ? landMap(map) : ''}<span class="soft">${easy(esc(x.why))}</span></li>`; };
     const html = `<h2>지금 추천 <small>${+g.turn}턴</small></h2>
-      <ol>${coach(g, { r: rate(), level: level(), p: plan(S.start, level(), S.civ, rules()), land: landNow, now: rules() }).map(tip).join('')}</ol>
+      <ol>${tips.map(tip).join('')}</ol>
       <p class="now">${[...g.making.map(m => `${esc(cityName(m.city))}: ${nm(itemName(m.item))}${m.left ? ` ${m.left}턴` : ''}`), ...(g.cities ? [`인구 ${+g.pop}`] : []), ...(g.gold == null ? [] : [`골드 ${+g.gold} (${g.goldPer >= 0 ? '+' : ''}${+g.goldPer})`])].join(' · ')}</p>
       <p class="fit" id="auto-set">${[civName(), LEVELS[S.diff][0].split(' (')[0], `${SPEED[S.speed][0]} 속도`, goalKey() ? `${S.goal === goalKey() ? '노리는' : '추천'} 승리: ${VICTORY[goalKey()].name}` : ''].filter(Boolean).join(' · ')}</p>`;
     if (html !== liveHtml) { box.innerHTML = html; liveHtml = html; }
@@ -496,6 +518,6 @@
     $('#envbar').hidden = false;
     $('#envbar').textContent = mini ? `${ENV.label} · 기록 따로 저장` : `${ENV.label} 화면이에요. 여기서 누른 건 실제 기록과 섞이지 않아요.`;
   }
-  if (GAME) { $('#win').hidden = $('#landtab').hidden = false; sync(); GAME.onLand?.(x => { link = x; sync(); }); GAME.onGame(x => { csv = x; sync(); }); if (GAME.mod) askMod('state'); }
+  if (GAME) { $('#win').hidden = $('#landtab').hidden = false; sync(); GAME.onLand?.(x => { link = x; sync(); }); GAME.onGame(x => { csv = x; sync(); }); if (GAME.mod) askMod('state'); GAME.auto?.('state').then(x => { auto = x; if (tab() === 'setup') draw(); }); look(); }
   top_(); draw();
 }

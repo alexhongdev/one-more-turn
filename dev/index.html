@@ -8,7 +8,7 @@
 <meta name="claude:search" content="문명 6 초보를 위한 길잡이 웹앱. 지금 턴을 맞추면 할 일 세 가지를 보여 주고, 질문 몇 개로 어울리는 승리를 추천하며, 막히는 상황별 해결 카드를 찾아볼 수 있다. 바다 위 육각형 지도와 붉은 턴 조절 막대가 특징이다. Civ 6 beginner companion, strategy guide.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Do+Hyeon&family=IBM+Plex+Sans+KR:wght@400;600;700&display=swap">
-<link rel="stylesheet" href="style.css?v=90b0c95">
+<link rel="stylesheet" href="style.css?v=53a48c8">
 </head>
 <body>
 
@@ -16,6 +16,7 @@
 <div id="win" title="아무 데나 잡고 끌면 창이 움직여요" hidden>
   <i aria-hidden="true">⠿</i>
   <span id="link"></span>
+  <button type="button" data-win="setup">설정</button>
   <button type="button" data-win="fold">접기</button>
   <button type="button" data-win="close">닫기</button>
 </div>
@@ -27,6 +28,8 @@
 </header>
 
 <div id="map" role="img" aria-label="이쯤이면 좋은 내 나라의 모습을 그린 육각형 지도"></div>
+
+<p id="top1" hidden></p>
 
 <div id="turnbar">
   <div class="in">
@@ -62,18 +65,18 @@
   <p>혼자 쓰려고 만든 비공식 팬 도구예요. 게임 회사와는 관계가 없어요. 한글판 용어가 조금 다르면 괄호 안 영어 이름으로 찾아보세요.</p>
 </footer>
 
-<script src="env.js?v=90b0c95"></script>
-<script src="data/patch.js?v=90b0c95"></script>
-<script src="data/civs.js?v=90b0c95"></script>
-<script src="data/styles.js?v=90b0c95"></script>
-<script src="data/stages.js?v=90b0c95"></script>
-<script src="data/victory.js?v=90b0c95"></script>
-<script src="data/cards.js?v=90b0c95"></script>
-<script src="data/level.js?v=90b0c95"></script>
-<script src="data/first.js?v=90b0c95"></script>
-<script src="land.js?v=90b0c95"></script>
-<script src="data/coach.js?v=90b0c95"></script>
-<script src="data/words.js?v=90b0c95"></script>
-<script src="app.js?v=90b0c95"></script>
+<script src="env.js?v=53a48c8"></script>
+<script src="data/patch.js?v=53a48c8"></script>
+<script src="data/civs.js?v=53a48c8"></script>
+<script src="data/styles.js?v=53a48c8"></script>
+<script src="data/stages.js?v=53a48c8"></script>
+<script src="data/victory.js?v=53a48c8"></script>
+<script src="data/cards.js?v=53a48c8"></script>
+<script src="data/level.js?v=53a48c8"></script>
+<script src="data/first.js?v=53a48c8"></script>
+<script src="land.js?v=53a48c8"></script>
+<script src="data/coach.js?v=53a48c8"></script>
+<script src="data/words.js?v=53a48c8"></script>
+<script src="app.js?v=53a48c8"></script>
 </body>
 </html>
