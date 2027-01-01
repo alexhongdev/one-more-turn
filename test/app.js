@@ -88,13 +88,13 @@
   function guide() {
     const n = stageNo(), s = CIV.stages[n], next = CIV.stages[n + 1];
     const goal = vics().some(([k]) => k === S.goal) ? VICTORY[S.goal] : null;
-    const list = s.todo.map((t, i) => [s.id + '-' + i, ...t]);
+    const list = s.todo.map(([t, w, a], i) => [s.id + '-' + i, t, w, S.auto && game && a?.(game)]);
     if (s.phase && goal) goal.tasks[s.phase].forEach((t, i) => list.push([s.id + '-' + S.goal + i, ...t]));
     const until = next ? `${startOf(s)}~${startOf(next) - 1}턴` : `${startOf(s)}턴부터`;
     return `<div class="cols"><section>
       <h2>${s.name}</h2><p class="lead">${until}에 할 일이에요. 이것만 해도 충분해요.</p>
       <div class="stages">${CIV.stages.map((x, i) => `<button type="button" data-go="${startOf(x)}" class="${i < n ? 'past' : i === n ? 'now' : ''}" aria-label="${x.name}, ${startOf(x)}턴으로 가기" title="${x.name}"></button>`).join('')}</div>
-      <ul class="todo">${list.map(([id, t, w]) => `<li><label><input type="checkbox" id="t-${id}" data-done="${id}" ${S.done[id] ? 'checked' : ''}><span><b>${t}</b><span>${easy(w)}</span></span></label></li>`).join('')}</ul>
+      <ul class="todo">${list.map(([id, t, w, a]) => `<li><label><input type="checkbox" id="t-${id}" data-done="${id}" ${S.done[id] || a ? 'checked' : ''}><span><b>${t}${a ? ' <small>자동 확인</small>' : ''}</b><span>${easy(w)}</span></span></label></li>`).join('')}</ul>
       ${s.phase && !goal ? `<p style="margin-top:18px"><a class="btn" href="#victory">승리 방향을 정하면 할 일이 더 나와요</a></p>` : ''}
     </section><div>
       <div class="side"><h3>이 시기가 끝날 때 목표</h3><dl>${Object.entries(s.goal).map(([k, v]) => `<dt>${k}</dt><dd>${v}${k === '도시' && game?.cities ? ` <small>(지금 ${+game.cities}개)</small>` : ''}</dd>`).join('')}</dl></div>
@@ -204,7 +204,7 @@
     <div class="field"><label for="ed">게임 버전</label>${pick('ed', ED, S.ed)}<p class="hint">확장팩이 없으면 기본판이에요. 외교 승리는 몰려드는 폭풍에만 있어요.</p></div>
     <div class="field"><label for="speed">게임 속도</label>${pick('speed', SPEED, S.speed)}<p class="hint">속도에 맞춰 길잡이의 턴 구간이 자동으로 바뀌어요.</p></div>
     <div class="field"><label for="diff">난이도</label>${pick('diff', LEVELS, S.diff)}<p class="hint">난이도가 높을수록 수비를 먼저 추천해요.</p></div>
-    ${GAME ? `<div class="field"><label class="check"><input type="checkbox" id="auto" ${S.auto ? 'checked' : ''}> 게임 기록에서 턴 자동으로 맞추기</label><p class="hint">내 문명의 턴과 도시 수만 읽어요. 다른 문명 기록은 읽지 않아요. 단축키: Ctrl+Shift+H 숨기기와 보이기, Ctrl+Shift+J 클릭 통과. 맥은 Ctrl 대신 Command예요.</p></div>` : ''}
+    ${GAME ? `<div class="field"><label class="check"><input type="checkbox" id="auto" ${S.auto ? 'checked' : ''}> 게임 기록을 읽어서 자동으로 추천하기</label><p class="hint">내 문명과 내 도시 기록만 읽어요. 다른 문명 기록은 읽지 않아요. 단축키: Ctrl+Shift+H 숨기기와 보이기, Ctrl+Shift+J 클릭 통과. 맥은 Ctrl 대신 Command예요.</p></div>` : ''}
     <div class="field"><h3>첫 판 추천 설정</h3><p>로마(트라야누스), 난이도 족장 또는 대장군, 판게아 맵, 소형 크기, 보통 속도예요.</p></div>
     <div class="field"><h3>새 판 시작</h3><p class="hint">턴, 체크, 승리 선택과 답을 비워요. 메모는 남아요.</p>
     <div class="row" style="margin-top:10px">${askReset ? '<button type="button" class="main" data-act="reset">네, 비울게요</button><button type="button" data-act="noreset">취소</button>' : '<button type="button" data-act="askreset">새 판 시작</button>'}</div></div>`;
@@ -246,19 +246,35 @@
   });
   document.addEventListener('change', e => {
     const t = e.target;
-    if (['ed', 'speed', 'diff'].includes(t.id)) { S[t.id] = t.value; save(); top_(); if (tab() === 'first') redraw(t.id); }
+    if (['ed', 'speed', 'diff'].includes(t.id)) { S[t.id] = t.value; save(); top_(); if (tab() === 'first') redraw(t.id); live(); }
     if (t.id === 'turn') t.value = S.turn;
-    if (t.id === 'auto') { S.auto = t.checked; save(); if (S.auto) fromGame(game); }
+    if (t.id === 'auto') { S.auto = t.checked; save(); fromGame(game); }
   });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') $('#word').hidden = true; });
-  addEventListener('hashchange', () => { $('#word').hidden = true; askReset = false; top_(); draw(); });
+  addEventListener('hashchange', () => { $('#word').hidden = true; askReset = false; top_(); draw(); live(); });
 
   // ── 게임 기록 받기 (오버레이 프로그램에서만) ──
   function fromGame(g) {
     game = g;
     $('#link').textContent = g ? (S.auto ? '게임과 연결됨' : '자동 맞추기 꺼짐') : '게임 기록을 기다리는 중';
-    if (!g || !S.auto) return;
-    setTurn(g.turn);
+    if (g && S.auto) {
+      if (g.speed) S.speed = g.speed;
+      STEPS.forEach((x, i) => { if (x.auto?.(g)) S.step = Math.max(S.step, i + 1); });
+      S.turn = g.turn; save(); top_();
+      if (!document.activeElement?.matches('#draft, #q, select')) draw(); // 글을 쓰는 중이면 건드리지 않아요
+    }
+    live();
+  }
+
+  // 지금 추천: 버튼을 안 눌러도 턴마다 저절로 바뀌어요
+  function live() {
+    const box = $('#live'), on = game && S.auto;
+    box.hidden = !on || !['first', 'guide'].includes(tab());
+    if (!on) return;
+    const g = game, tips = coach(g, { r: rate(), level: level(), p: plan(S.start, level()) });
+    box.innerHTML = `<h2>지금 추천 <small>${+g.turn}턴</small></h2>
+      <ol>${tips.map(x => `<li><b>${esc(x.t)}</b><span>${easy(esc(x.how))}</span><span class="soft">${easy(esc(x.why))}</span></li>`).join('')}</ol>
+      <p class="now">${g.making.map(m => `${esc(cityName(m.city))}: ${itemName(m.item)} ${Math.round(m.have)}/${Math.round(m.need)}`).join(' · ')}${g.making.length ? ' · ' : ''}인구 ${+g.pop} · 골드 ${+g.gold} (${g.goldPer >= 0 ? '+' : ''}${+g.goldPer})</p>`;
   }
 
   // ── 시작 ──
