@@ -35,7 +35,9 @@ function coach(g, { r = 1, level = 'easy', p, land, now = {}, road = null }) {
   const waiting = g.settlers ?? has('UNIT_SETTLER') - Math.max(0, g.cities - 1); // 나왔는데 아직 도시가 안 된 개척자
   const shooter = has('UNIT_SLINGER') + has('UNIT_ARCHER') || g.making.some(m => /SLINGER|ARCHER/.test(m.item));
 
-  if (!g.cities) { if (land?.settle.length) put(land.settle[0]); else add('found', '첫 도시를 펴요', '개척자를 누르고 짙은 초록 칸에서 B를 눌러요. 3턴 안에 펴는 게 좋아요.', '도시가 없는 동안에는 아무것도 자라지 않아요.'); }
+  const risk = land?.danger || {}, { policy } = g; // 지금 눈에 보이는 적
+  put(risk.unit); if (risk.city?.urgent) put(risk.city); put(risk.scout);
+  if (!g.cities && !risk.founder) { if (land?.settle.length) put(land.settle[0]); else add('found', '첫 도시를 펴요', '개척자를 누르고 짙은 초록 칸에서 B를 눌러요. 3턴 안에 펴는 게 좋아요.', '도시가 없는 동안에는 아무것도 자라지 않아요.'); }
   const idle = g.idle?.[0];
   if (idle) {
     const early = idle.capital && turn <= 60 * r && !now.late ? nextBuild(g, p) : '', item = early ? '' : cityPick(idle, road, g);
@@ -56,8 +58,16 @@ function coach(g, { r = 1, level = 'easy', p, land, now = {}, road = null }) {
   else if (g.noTech && next) add('tech', `연구는 ${next}`, `오른쪽 아래 [연구 선택|Choose Research]을 누르고 ${josa(next.replace(/\(.*/, ''), '을', '를').replace(/^(.*)(을|를)$/, `${next}$2`)} 골라요.`, '내 땅에 있는 자원과 산을 보고 고른 순서예요.');
   if (g.noCivic) { const c = wayC || (g.ways?.C.POLITICAL_PHILOSOPHY && { goal: 'POLITICAL_PHILOSOPHY', next: g.ways.C.POLITICAL_PHILOSOPHY }); if (c) add('culture', `사회 제도는 ${pair(CIVICS, c.next)}`, `오른쪽 아래 [사회 제도 선택|Choose Civic]을 누르고 ${withJosa(pair(CIVICS, c.next), '을', '를')} 골라요.`, c.next === c.goal ? '지금 가려는 길에 바로 필요해요.' : `${pair(CIVICS, c.goal)} 쪽으로 가는 길이에요.`); }
   if (g.gold < 0 || g.goldPer < 0) add('gold', '골드가 줄고 있어요', '안 쓰는 유닛을 지우거나, 남는 사치 자원을 다른 문명에 팔아요.', `지금 ${g.gold}골드인데 턴마다 ${g.goldPer}씩 바뀌어요. 바닥나면 유닛이 사라져요.`);
-  if (g.cities && waiting > 0) { if (land?.settle.length) put(land.settle[0]); else add('settle', '개척자가 기다리고 있어요', '첫 도시에서 4~6칸 떨어진 짙은 초록 칸으로 데려가서 도시를 펴요. 지킬 유닛도 같이 보내요.', '개척자를 세워 두면 그만큼 도시가 늦어져요.'); }
-  if (g.newCivic) add('civic', g.civics === 1 ? '정책 카드를 꽂아요' : '정책 카드를 다시 봐요', g.civics === 1 ? 'F7을 눌러 규율(Discipline)과 도시 계획(Urban Planning)을 꽂아요.' : 'F7을 눌러 지금 만드는 것에 맞는 카드로 바꿔요.', '사회 제도를 막 끝내서 이번 턴에는 공짜로 바꿀 수 있어요.');
+  if (risk.city && !risk.city.urgent) put(risk.city);
+  if (g.cities && waiting > 0) { if (land?.settle.length) put(land.settle[0]); else if (!risk.founder) add('settle', '개척자가 기다리고 있어요', '첫 도시에서 4~6칸 떨어진 짙은 초록 칸으로 데려가서 도시를 펴요. 지킬 유닛도 같이 보내요.', '개척자를 세워 두면 그만큼 도시가 늦어져요.'); }
+  // 정부와 정책 카드. 게임이 지금 바꿀 수 있다고 할 때만 말해요
+  const gov = policy?.newgov ? pickGovernment(policy, road?.goal, now.ed) : '';
+  if (gov) add('gov2', `정부를 ${withJosa(`[${GOVERNMENTS[gov][1]}|${title(gov)}]`, '으로', '로')} 바꿔요`, '[정부|Government] 화면을 열고(F7) 정부를 고른 다음, 카드도 새로 꽂아요.', `${GOVERNMENTS[gov][2]}.`);
+  else if (policy?.free) {
+    const { add: cards, drop } = pickPolicies(policy, policyView(g, { r, goal: road?.goal, ed: now.ed, calm: now.calm, threat: !!risk.city })), c = cards.slice(0, 3);
+    if (c.length) add('civic', `카드를 꽂아요: ${c.map(x => cardName(x.card)).join(', ')}`, `[정부|Government] 화면을 열고(F7) ${c.map(x => `[${SLOTS[x.slot][0]}|${SLOTS[x.slot][1]}] 칸에 ${withJosa(cardName(x.card), '을', '를')}`).join(', ')} 넣어요.${drop.length ? ` 대신 ${drop.filter(k => POLICY[k]).map(cardName).join(', ') || '지금 카드'}는 빼요.` : ''} 끝나면 [정책 확정|Confirm Policies]을 눌러요.`, `${c.map(x => `${POLICY[x.card][0]}: ${POLICY[x.card][2]}`).join('. ')}.`);
+  }
+  else if (g.newCivic && !policy) add('civic', g.civics === 1 ? '정책 카드를 꽂아요' : '정책 카드를 다시 봐요', g.civics === 1 ? 'F7을 눌러 규율(Discipline)과 도시 계획(Urban Planning)을 꽂아요.' : 'F7을 눌러 지금 만드는 것에 맞는 카드로 바꿔요.', '사회 제도를 막 끝내서 이번 턴에는 공짜로 바꿀 수 있어요.');
   const need = g.needs || {}, era = need.era, warn = era && era.left <= 15 && era.score < era.dark;
   if (need.god) add('god', '종교관을 골라요', '왼쪽 위 [종교|Religion] 단추를 눌러요. 고르기 어려우면 [종교 정착지|Religious Settlements]를 골라요. 개척자를 하나 공짜로 줘요.', '먼저 고른 문명이 가져가면 그건 못 골라요. 빨리 고를수록 좋은 게 남아 있어요.');
   if (need.gov) add('gov', need.gov === 'appoint' ? '총독을 임명해요' : '총독을 키워요', need.gov === 'appoint' ? '왼쪽 위 [총독|Governors] 단추를 눌러요. 첫 총독은 핀갈라(Pingala)를 골라서 수도에 보내요.' : '왼쪽 위 [총독|Governors] 단추를 누르고, 제일 큰 도시에 있는 총독을 진급시켜요.', need.gov === 'appoint' ? '핀갈라가 있는 도시는 과학과 문화가 늘어요.' : '안 쓴 총독 진급이 남아 있어요.');

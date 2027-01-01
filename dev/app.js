@@ -34,7 +34,7 @@
   const startOf = s => (s.from === 1 ? 1 : Math.round((s.from - 1) * rate()) + 1) + S.from - 1;
   const age = () => Math.max(1, S.turn - S.from + 1) / rate(); // 시작한 지 몇 턴째인지 (보통 속도로 쳐서)
   const late = () => S.era !== 'ANCIENT'; // 늦은 시대에 시작한 판
-  const rules = () => ({ mp: S.mp, calm: S.calm, late: late(), mixed: S.modes.includes('TREE_RANDOMIZER') });
+  const rules = () => ({ mp: S.mp, calm: S.calm, ed: S.ed, late: late(), mixed: S.modes.includes('TREE_RANDOMIZER') });
   const stageNo = () => { let n = 0; STAGES.forEach((s, i) => { if (S.turn >= startOf(s)) n = i; }); return n; };
   // 글 속 {60} 은 보통 속도 기준 턴. 고른 게임 속도에 맞는 숫자로 바꿔요
   // [다음 턴|Next Turn] 은 게임 언어가 영어일 때만 영어 이름을 괄호로 붙여요
@@ -147,7 +147,7 @@
     const city = (p, name, other) => { const [x, y] = spot(p), k = Math.max(1, big * .7); return `<g${other ? ' opacity=".75" filter="grayscale(1)"' : ''}>${MARK.city(x, y, k)}</g>${name ? `<text x="${n1(x)}" y="${n1(y + 34 * k)}" style="font-size:${n1(21 * text)}px">${esc(name)}</text>` : ''}`; };
     const star = p => { const [x, y] = spot(p), k = Math.max(1, big * .8); return `<polygon points="${[...Array(10).keys()].map(i => { const a = Math.PI / 5 * i - Math.PI / 2, r = (i % 2 ? 11 : 25) * k; return n1(x + r * Math.cos(a)) + ',' + n1(y - 10 + r * Math.sin(a)); }).join(' ')}" fill="#f2b632" stroke="#12262a" stroke-width="${n1(5 * k)}" stroke-linejoin="round"/>`; };
     const dot = (p, k = Math.max(1, big * .7)) => { const [x, y] = spot(p); return `<circle cx="${n1(x)}" cy="${n1(y)}" r="${n1(13 * k)}" fill="#fff" stroke="#12262a" stroke-width="${n1(5 * k)}"/>`; };
-    const towns = link.others.map(c => city(c, '', true)).join('') + link.cities.map(c => city([c.x, c.y], w < W * 45 ? c.name : '')).join('');
+    const towns = link.others.map(c => city(c, '', true)).join('') + link.cities.map(c => city([c.x, c.y], w < W * 45 ? c.name : '')).join('') + (link.foes || []).map(f => { const [x, y] = spot([f.x, f.y]), k = Math.max(1, big * .7); return `<g class="foe"><circle cx="${n1(x)}" cy="${n1(y)}" r="${n1(15 * k)}" fill="#a62b23" stroke="#fff" stroke-width="${n1(4 * k)}"/><path d="M${n1(x)} ${n1(y - 8 * k)}V${n1(y + 1 * k)}M${n1(x)} ${n1(y + 6 * k)}v${n1(k)}" stroke="#fff" stroke-width="${n1(4 * k)}" stroke-linecap="round"/></g>`; }).join('');
     const key = (id, label, sign, off) => `<button type="button" id="z-${kind}-${id}" data-zoom="${id}" data-kind="${kind}" aria-label="${label}" title="${label}" ${off ? 'disabled' : ''}>${sign}</button>`;
     return `<figure class="lm ${kind}"><svg data-map="${kind}" viewBox="${n1(e.x - w / 2)} ${n1(e.y - h / 2)} ${n1(w)} ${n1(h)}" role="img" aria-label="내가 밝힌 땅 지도. 별이 추천 자리예요.">${Object.entries(ground).map(([c, d]) => `<path d="${d}" fill="${c}"/>`).join('')}<path d="${own}" fill="#a62b2322" stroke="#a62b23" stroke-width="2.5" stroke-dasharray="7 5"/><path d="${river}" fill="none" stroke="#2f9fb0" stroke-width="9" stroke-linecap="round"/>${mark}${names}${towns}${over({ star, dot, spot })}</svg>
       <div class="zoom">${key('out', '축소', '−', w > max - 1)}${key('in', '확대', '+', w < min + 1)}${key('all', '밝힌 땅 전체 보기', '전체', false)}${key('home', '처음 자리로', '처음', false)}</div><figcaption>${note}</figcaption></figure>`;
@@ -170,7 +170,7 @@
     const home = link.cities.find(c => c.capital) || link.cities[0] || link.units.find(u => u.founds) || link.units[0], k = Object.keys(link.plots)[0]; if (!home && !k) return '<h2>내가 밝힌 땅</h2><p>아직 밝힌 땅이 없어요.</p>';
     const o = home ? [home.x, home.y] : k.split(',').map(Number), stars = [...landNow.settle, landNow.plan, landNow.build, landNow.hut].filter(x => x?.to).map(x => x.to);
     const wide = Math.max(1, innerWidth - 30), tall = Math.max(.6, Math.min(1.6, (innerHeight - 250) / wide)), w = W * 13;
-    return `<h2>내가 밝힌 땅</h2>${mapFig('land', o.join(), o, { x: 0, y: 0, w, h: w * tall }, ({ star, dot }) => link.units.map(u => dot([u.x, u.y])).join('') + stars.map(star).join(''), '별은 추천 자리, 흰 점은 내 유닛, 회색 도시는 다른 나라예요. 끌어서 옮기고, 마우스 휠로 확대해요.')}${placeList()}`;
+    return `<h2>내가 밝힌 땅</h2>${mapFig('land', o.join(), o, { x: 0, y: 0, w, h: w * tall }, ({ star, dot }) => link.units.map(u => dot([u.x, u.y])).join('') + stars.map(star).join(''), '별은 추천 자리, 흰 점은 내 유닛, 빨간 느낌표는 보이는 적, 회색 도시는 다른 나라예요. 끌어서 옮기고, 마우스 휠로 확대해요.')}${placeList()}`;
   }
   const paint = kind => kind === 'tip' ? live() : draw(true);
   function zoom(kind, how, at) {
@@ -213,6 +213,13 @@
       ${r.list.map((x, i) => `<details id="w-${x.id}" class="${x.ok ? 'ok' : x === r.now ? 'cur' : ''}" ${x === r.now ? 'open' : ''}><summary><i>${x.ok ? '✓' : i + 1}</i><span>${nm(x.t)}${x.auto ? ' <small>자동 확인</small>' : ''}<small class="by">${tt(`{${x.by}}턴쯤`)}</small></span></summary><p>${easy(x.how)}</p><p class="soft">${easy(x.why)}</p>${x.auto ? '' : `<label class="check"><input type="checkbox" id="${x.key}" data-done="${x.key}" ${x.ok ? 'checked' : ''}> 했어요</label>`}</details>`).join('')}</div>`;
   }
 
+  // 지금 쓸 수 있는 정책 카드 중에 무엇이 좋은지. 공짜로 바꿀 수 없는 턴에도 미리 볼 수 있어요
+  function policyBox() {
+    const p = S.auto && game?.policy; if (!p?.slots.length) return '';
+    const { plan: list } = pickPolicies(p, policyView(game, { r: rate(), goal: goalKey(), ed: S.ed, calm: S.calm, threat: !!landNow?.danger.city })), now = p.slots.map(s => s.card);
+    return `<div class="way"><h2>지금 좋은 정책 카드</h2><p class="prog">${p.gov && GOVERNMENTS[p.gov] ? `지금 정부: ${nm(`[${GOVERNMENTS[p.gov][1]}|${title(p.gov)}]`)}. ` : ''}${p.free ? '이번 턴에 공짜로 바꿀 수 있어요.' : '다음 사회 제도를 끝낸 턴에 공짜로 바꿔요.'}</p><ul class="todo">${list.filter(x => x.card).map(x => `<li class="plain"><b>${nm(POLICY[x.card] ? cardName(x.card) : title(x.card))} <small>${SLOTS[x.slot][0]}${now.includes(x.card) ? ' · 꽂혀 있음' : ' · 새로'}</small></b><span class="soft">${POLICY[x.card] ? easy(POLICY[x.card][2]) + '.' : '직접 고른 카드라 그대로 둬요.'}</span></li>`).join('')}</ul></div>`;
+  }
+
   // ── 판 돌아보기 ──
   const WON = { TECHNOLOGY: '과학', CULTURE: '문화', CONQUEST: '지배', RELIGIOUS: '종교', DIPLOMATIC: '외교', SCORE: '점수' };
   const tale = () => [S.story, S.old].find(s => s?.rows?.length >= 10) || null;
@@ -239,7 +246,7 @@
       <div class="stages">${STAGES.map((x, i) => `<button type="button" data-go="${startOf(x)}" class="${i < n ? 'past' : i === n ? 'now' : ''}" data-i="${i}" aria-label="${by(x.name)}, ${startOf(x)}턴부터${synced() ? ' 미리 보기' : '로 가기'}" title="${by(x.name)}"></button>`).join('')}</div>
       <ul class="todo">${list.map(([id, t, w, a]) => `<li><label><input type="checkbox" id="t-${id}" data-done="${id}" ${S.done[id] || a ? 'checked' : ''}><span><b>${nm(t)}${a ? ' <small>자동 확인</small>' : ''}</b><span>${easy(w)}</span></span></label></li>`).join('')}</ul>
       ${s.phase && !goal ? `<p style="margin-top:18px"><a class="btn" href="#victory">승리 방향을 정하면 할 일이 더 나와요</a></p>` : ''}
-      ${roadBox()}
+      ${roadBox()}${policyBox()}
     </section><div>${matchBox()}
       <div class="side"><h3>이 시기가 끝날 때 목표</h3><dl>${Object.entries(s.goal).map(([k, v]) => `<dt>${nm(k)}</dt><dd>${nm(v)}${k === '도시' && game?.cities ? ` <small>(지금 ${+game.cities}개)</small>` : ''}</dd>`).join('')}</dl></div>
       <div class="side">${goal ? `<h3>${own ? '노리는 승리' : '추천하는 승리'}: ${goal.name}</h3><p>${goal.need[S.ed]}</p>${own ? '' : `<p>${nm(rank()[0].because)} 내 문명과 땅을 보고 저절로 골랐어요.</p>`}<a href="#victory">${own ? '바꾸기' : '다른 승리 보기'}</a>` : `<h3>아직 승리를 안 정했어요</h3><p>${s.phase ? '이제 하나로 모을 때예요. 질문 몇 개만 누르면 추천해 드려요.' : tt('{100}턴쯤까지는 안 정해도 괜찮아요. 지금은 도시를 늘리는 게 먼저예요.')}</p><a href="#victory">추천받아 보기</a>`}</div>
@@ -488,7 +495,7 @@
     else if (past.turn !== link.turn) past = { civ: link.civ, turn: link.turn, before: past.now };
     past.now = link.civics.length;
     return {
-      civ: link.civ, speed: link.speed, turn: link.turn, age: link.turn - link.first + 1, needs: link.needs || {}, towns: cities, ways: link.ways, win: link.win, yields: link.yields, over: link.over, noCivic: cities.length > 0 && !link.civic, cities: cities.length, pop: cities.reduce((a, c) => a + c.pop, 0), popTurns: 0, built, land: true,
+      civ: link.civ, speed: link.speed, turn: link.turn, age: link.turn - link.first + 1, needs: link.needs || {}, towns: cities, units, foes: link.foes, policy: link.policy?.slots.length ? link.policy : null, ways: link.ways, win: link.win, yields: link.yields, over: link.over, noCivic: cities.length > 0 && !link.civic, cities: cities.length, pop: cities.reduce((a, c) => a + c.pop, 0), popTurns: 0, built, land: true,
       gold: link.gold == null ? null : Math.round(link.gold), goldPer: link.goldPer, improved: mine.filter(q => q.i).length, settlers: units.filter(u => u.founds).length,
       techs: link.techs.length, civics: link.civics.length, newTech: false, newCivic: past.now > past.before, known: link.techs, tech: link.tech, noTech: cities.length > 0 && !link.tech,
       making: cities.filter(c => c.making).map(c => ({ city: c.name, item: c.making, left: c.turns > 0 ? c.turns : null })), idle: cities.filter(c => !c.making),
