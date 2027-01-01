@@ -10,6 +10,9 @@ test.afterEach(async ({ page }) => expect(page.errors).toEqual([]));
 // 화면의 버튼을 골고루 눌러 봐요
 async function useEverything(page, at) {
   await page.goto(at);
+  await page.click('nav a[href="#first"]');
+  for (let i = 0; i < 3; i++) await page.click('.step .main');
+  await page.click('#s-water-2'); await page.click('#s-land-1');
   await page.fill('#turn', '160');
   await page.click('nav a[href="#victory"]');
   await page.click('#a-sci-0'); await page.click('.rank button.main');
@@ -52,7 +55,7 @@ test('글꼴 말고는 바깥으로 아무것도 보내지 않는다', async ({ 
 });
 
 test('길잡이, 추천, 카드, 메모가 제대로 움직인다', async ({ page }) => {
-  await page.goto(AT.prod);
+  await page.goto(AT.prod + '#guide');
   await expect(page.locator('.todo li')).toHaveCount(3);
   await page.click('[data-step="10"]'); await expect(page.locator('#turn')).toHaveValue('10');
   await page.fill('#turn', '120'); await expect(page.locator('#stagename')).toHaveText('승리 방향 정하기');
@@ -69,7 +72,7 @@ test('길잡이, 추천, 카드, 메모가 제대로 움직인다', async ({ pag
 
 test('휴대폰에서 옆으로 넘치지 않는다', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 760 });
-  for (const h of ['guide', 'victory', 'cards', 'notes', 'setup']) {
+  for (const h of ['first', 'guide', 'victory', 'cards', 'notes', 'setup']) {
     await page.goto(AT.test + '#' + h);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
   }
@@ -83,6 +86,46 @@ test('카드와 길잡이 글에 빠진 곳이 없다', async ({ page }) => {
     CIV.stages.forEach((s, i) => { if (!s.todo.length || (i && s.from !== CIV.stages[i - 1].to + 1)) b.push('턴 구간 ' + s.id); });
     for (const [k, v] of Object.entries(VICTORY)) for (const p of ['mid', 'late', 'end']) if (v.tasks[p]?.length !== 2) b.push(k + p);
     return b;
+  });
+  expect(bad).toEqual([]);
+});
+
+test('처음 오면 첫 판 따라하기가 보이고, 끝까지 누르면 길잡이로 간다', async ({ page }) => {
+  await page.goto(AT.prod);
+  await expect(page.locator('.step h2')).toHaveText('새 게임 만들기');
+  const n = await page.evaluate(() => STEPS.length);
+  for (let i = 0; i < n; i++) await page.click('.step .main');
+  await expect(page.locator('#turn')).toHaveValue('31');
+  await expect(page.locator('.todo li')).toHaveCount(3);
+  await page.goto(AT.prod); await expect(page.locator('.todo li')).toHaveCount(3);
+});
+
+test('고른 땅에 따라 안내가 바뀐다', async ({ page }) => {
+  await page.goto(AT.prod + '#first');
+  for (let i = 0; i < 3; i++) await page.click('.step .main');
+  await page.click('#s-water-2'); await page.click('#s-land-2'); await page.click('#s-res-1'); await page.click('#s-mtn-0');
+  await expect(page.locator('.order')).toContainText('정찰병 → 정찰병 → 개척자');
+  await expect(page.locator('.order')).toContainText('목축업(Animal Husbandry) → 채광');
+  await expect(page.locator('.side').first()).toContainText('다시 시작');
+  await expect(page.locator('.road')).toContainText('과학 승리');
+  await page.click('.step .main'); await expect(page.locator('.how')).toContainText('짙은 초록 칸을 찾아');
+  await page.reload(); await expect(page.locator('.step h2')).toHaveText('첫 도시 펴기');
+  await page.locator('button.w').first().click(); await expect(page.locator('#word')).toBeVisible();
+  await page.keyboard.press('Escape'); await expect(page.locator('#word')).toBeHidden();
+});
+
+test('어떤 시작 땅을 골라도 안내에 빈 곳이 없다', async ({ page }) => {
+  await page.goto(AT.prod);
+  const bad = await page.evaluate(() => {
+    const out = [], opt = k => [undefined, ...START[k].opts.keys()];
+    const need = { '궁술(Archery)': '목축업(Animal Husbandry)', '문자(Writing)': '도예(Pottery)', '관개(Irrigation)': '도예(Pottery)' };
+    for (const water of opt('water')) for (const land of opt('land')) for (const res of opt('res')) for (const mtn of opt('mtn')) for (const near of opt('near')) {
+      const p = plan({ water, land, res, mtn, near }), at = JSON.stringify({ water, land, res, mtn, near });
+      if (!p.build.includes('개척자') || p.build.length !== 5 || p.tech.length !== 5) out.push(at);
+      p.tech.forEach((t, i) => { if (need[t] && !p.tech.slice(0, i).includes(need[t])) out.push(`${t} 순서 ${at}`); });
+      for (const s of STEPS) for (const k of ['t', 'how', 'why']) { const v = typeof s[k] === 'function' ? s[k](p) : s[k]; if (!v || /undefined|null|NaN/.test(v)) out.push(s.id + k + at); }
+    }
+    return out;
   });
   expect(bad).toEqual([]);
 });

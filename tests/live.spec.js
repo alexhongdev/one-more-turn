@@ -6,7 +6,7 @@ test('올린 서버가 새 버전으로 잘 열린다', async ({ page, request }
   test.skip(!LIVE_URL, '서버 주소가 있을 때만 해요');
   const errors = []; page.on('pageerror', e => errors.push(e.message));
   await expect.poll(async () => { const r = await request.get(`${LIVE_URL}version.json?t=${Date.now()}`); return r.ok() ? (await r.json()).commit : ''; }, { timeout: 360000, intervals: [5000] }).toBe(LIVE_COMMIT);
-  await page.goto(`${LIVE_URL}?t=${Date.now()}`);
+  await page.goto(`${LIVE_URL}?t=${Date.now()}#guide`);
   expect(await page.evaluate(() => window.ENV.name)).toBe(LIVE_SERVER);
   await expect(page.locator('.todo li')).toHaveCount(3);
   if (LIVE_SERVER !== 'prod') {

@@ -7,8 +7,8 @@
   const mini = !!GAME || location.search === '?mini';
   const SPEED = { online: ['온라인', .5], quick: ['빠름', .67], standard: ['보통', 1], epic: ['서사', 1.5], marathon: ['마라톤', 3] };
   const ED = { base: '기본판', rf: '흥망성쇠', gs: '몰려드는 폭풍' };
-  const TABS = ['guide', 'victory', 'cards', 'notes', 'setup'];
-  const fresh = () => ({ turn: 1, speed: 'standard', ed: 'gs', goal: '', done: {}, ans: {}, notes: [], draft: '', auto: true });
+  const TABS = ['first', 'guide', 'victory', 'cards', 'notes', 'setup'];
+  const fresh = () => ({ turn: 1, speed: 'standard', ed: 'gs', goal: '', done: {}, ans: {}, notes: [], draft: '', auto: true, start: {}, step: 0 });
 
   let S = fresh();
   try { S = { ...S, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch (e) {}
@@ -17,17 +17,22 @@
   const $ = s => document.querySelector(s);
   const esc = t => String(t).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
   const view = $('#view');
-  let q = '', cat = '', askReset = false, game = null, folded = false;
+  let q = '', cat = '', askReset = false, game = null, folded = false, shown = '';
 
   // ── 턴과 단계 ──
   const rate = () => SPEED[S.speed][1];
   const startOf = s => s.from === 1 ? 1 : Math.round((s.from - 1) * rate()) + 1;
   const stageNo = () => { let n = 0; CIV.stages.forEach((s, i) => { if (S.turn >= startOf(s)) n = i; }); return n; };
-  const tab = () => TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'guide';
+  // 처음 온 사람은 첫 판 따라하기부터, 30턴을 넘겼으면 길잡이부터 보여 줘요
+  const tab = () => TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : S.step < STEPS.length && S.turn / rate() <= 30 ? 'first' : 'guide';
+
+  // ── 쉬운 말 사전: 글 속 어려운 말을 누를 수 있게 바꿔요 ──
+  const wordRe = new RegExp(WORDS.map(w => w[0]).sort((a, b) => b.length - a.length).join('|'), 'g');
+  const easy = t => { const seen = {}; return t.replace(wordRe, w => seen[w] ? w : (seen[w] = `<button type="button" class="w" data-w="${w}">${w}</button>`)); };
 
   function setTurn(n) {
     S.turn = Math.min(1500, Math.max(1, Math.round(n) || 1));
-    save(); top_(); if (tab() === 'guide' || tab() === 'victory') draw();
+    save(); top_(); if (['guide', 'victory'].includes(tab()) || tab() !== shown) draw();
   }
 
   // ── 위쪽: 제목, 지도, 턴 막대 ──
@@ -37,6 +42,7 @@
     if (document.activeElement !== $('#turn') || +$('#turn').value !== S.turn) $('#turn').value = S.turn;
     $('#stagename').textContent = CIV.stages[n].name;
     if ($('#map').dataset.n !== String(n)) { $('#map').dataset.n = n; $('#map').innerHTML = drawMap(n + 1); }
+    document.documentElement.dataset.tab = tab();
     document.querySelectorAll('nav a').forEach(a => a.hash === '#' + tab() ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   }
 
@@ -84,12 +90,54 @@
     return `<div class="cols"><section>
       <h2>${s.name}</h2><p class="lead">${until}에 할 일이에요. 이것만 해도 충분해요.</p>
       <div class="stages">${CIV.stages.map((x, i) => `<button type="button" data-go="${startOf(x)}" class="${i < n ? 'past' : i === n ? 'now' : ''}" aria-label="${x.name}, ${startOf(x)}턴으로 가기" title="${x.name}"></button>`).join('')}</div>
-      <ul class="todo">${list.map(([id, t, w]) => `<li><label><input type="checkbox" id="t-${id}" data-done="${id}" ${S.done[id] ? 'checked' : ''}><span><b>${t}</b><span>${w}</span></span></label></li>`).join('')}</ul>
+      <ul class="todo">${list.map(([id, t, w]) => `<li><label><input type="checkbox" id="t-${id}" data-done="${id}" ${S.done[id] ? 'checked' : ''}><span><b>${t}</b><span>${easy(w)}</span></span></label></li>`).join('')}</ul>
       ${s.phase && !goal ? `<p style="margin-top:18px"><a class="btn" href="#victory">승리 방향을 정하면 할 일이 더 나와요</a></p>` : ''}
     </section><div>
       <div class="side"><h3>이 시기가 끝날 때 목표</h3><dl>${Object.entries(s.goal).map(([k, v]) => `<dt>${k}</dt><dd>${v}${k === '도시' && game?.cities ? ` <small>(지금 ${+game.cities}개)</small>` : ''}</dd>`).join('')}</dl></div>
       <div class="side">${goal ? `<h3>노리는 승리: ${goal.name}</h3><p>${goal.need[S.ed]}</p><a href="#victory">바꾸기</a>` : `<h3>아직 승리를 안 정했어요</h3><p>${s.phase ? '이제 하나로 모을 때예요. 질문 몇 개만 누르면 추천해 드려요.' : '100턴쯤까지는 안 정해도 괜찮아요. 지금은 도시를 늘리는 게 먼저예요.'}</p><a href="#victory">추천받아 보기</a>`}</div>
       <div class="side"><h3>로마가 좋은 점</h3><dl class="perks" style="display:block">${CIV.perks.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl></div>
+    </div></div>`;
+  }
+
+  // ── 첫 판 따라하기 ──
+  // 게임 화면을 아주 단순하게 그린 그림. 어디를 봐야 하는지만 붉게 칠해요.
+  const SPOT = { br: '오른쪽 아래', bl: '왼쪽 아래', tl: '왼쪽 위', tr: '오른쪽 위', mid: '지도 가운데' };
+  const screen = at => {
+    const on = k => at === k ? 'class="on"' : '';
+    return `<svg class="screen" viewBox="0 0 200 116" role="img" aria-label="게임 화면의 ${SPOT[at]}를 보세요"><rect class="bg" x="1" y="1" width="198" height="114" rx="6"/><rect class="top" x="1" y="1" width="198" height="9" rx="4"/>
+      <g ${on('tl')}><circle cx="14" cy="22" r="6"/><circle cx="29" cy="22" r="6"/><circle cx="44" cy="22" r="6"/><rect x="8" y="33" width="44" height="12" rx="3"/></g>
+      <g ${on('tr')}><circle cx="186" cy="22" r="6"/><circle cx="171" cy="22" r="6"/><circle cx="156" cy="22" r="6"/></g>
+      <g ${on('bl')}><rect x="7" y="79" width="48" height="30" rx="4"/></g>
+      <g ${on('br')}><rect x="112" y="88" width="46" height="21" rx="4"/><circle cx="177" cy="93" r="15"/></g>
+      <g ${on('mid')}><path d="M100 39l17 10v20l-17 10-17-10V49z"/></g></svg>`;
+  };
+  const askBox = id => { const x = START[id]; return `<fieldset><legend>${x.q}</legend><p class="hint">${x.hint}</p><div class="opts">${x.opts.map(([n, d, c], i) => `<button type="button" id="s-${id}-${i}" class="pick" data-start="${id}" data-i="${i}" aria-pressed="${S.start[id] === i}">${c ? `<i style="background:${c}"></i>` : ''}<span>${n}${d ? `<small>${d}</small>` : ''}</span></button>`).join('')}</div></fieldset>`; };
+  // 시작 땅에서 고른 답을 승리 추천에도 이어 줘요
+  function landToVictory() {
+    const a = S.start;
+    if (a.mtn != null || a.land != null || a.water != null) S.ans.land = a.mtn === 0 ? 0 : a.water === 1 || a.land === 0 || a.land === 3 ? 1 : 2;
+    if (a.near === 1) S.ans.near = 2;
+  }
+  function first() {
+    const p = plan(S.start), say = x => typeof x === 'function' ? x(p) : x, n = Math.min(S.step, STEPS.length), x = STEPS[n];
+    const known = START.water && ['water', 'land', 'res', 'mtn'].filter(k => S.start[k] != null).length;
+    const groups = [...new Set(STEPS.map(s => s.when))];
+    return `<div class="cols"><section>
+      ${x ? `<div class="step"><p class="when">${x.when}<span>${n + 1} / ${STEPS.length}</span></p><h2>${say(x.t)}</h2>
+        <div class="how">${screen(x.spot)}<p>${easy(say(x.how))}</p></div>
+        ${(x.ask || []).map(askBox).join('')}
+        ${x.ask && x.id === 'nb' && S.start.near != null ? `<p class="tip">${easy(p.warn.at(-1))}</p>` : ''}
+        <p class="whybox"><b>왜요?</b> ${easy(say(x.why))}</p>
+        <div class="row"><button type="button" class="main" data-step-go="${n + 1}">${n === STEPS.length - 1 ? '길잡이로 넘어가기' : '했어요, 다음'}</button>${n ? `<button type="button" data-step-go="${n - 1}">이전</button>` : ''}</div></div>`
+      : `<div class="step"><h2>첫 30턴을 끝냈어요</h2><p class="lead">이제 길잡이를 따라 도시를 늘리면 돼요.</p><div class="row" style="margin-top:16px"><a class="btn" href="#guide">길잡이 보기</a><button type="button" data-step-go="0">처음부터 다시 보기</button></div></div>`}
+      <div class="all">${groups.map(g => `<h3>${g}</h3><ol>${STEPS.map((s, i) => [s, i]).filter(([s]) => s.when === g).map(([s, i]) => `<li class="${i < n ? 'did' : i === n ? 'cur' : ''}"><button type="button" data-step-go="${i}">${say(s.t)}</button></li>`).join('')}</ol>`).join('')}</div>
+    </section><div>
+      <div class="side"><h3>내 땅에 맞춘 순서</h3>${known ? '' : '<p>"내 땅 살펴보고 고르기"에서 고르면 여기가 내 땅에 맞게 바뀌어요. 지금은 기본 순서예요.</p>'}
+        <dl class="order"><dt>생산</dt><dd>${p.build.join(' → ')}</dd><dt>연구</dt><dd>${p.tech.join(' → ')}</dd></dl>
+        ${p.warn.map(w => `<p class="tip">${easy(w)}</p>`).join('')}</div>
+      <div class="side road"><h3>어디서 시작해도 승리까지</h3><ol>
+        <li class="${n < STEPS.length ? 'cur' : 'did'}"><b>1~30턴</b> 내 땅에 맞게 자리 잡기</li><li><b>31~100턴</b> 도시를 5~7개로 늘리기. 어느 땅이든 같아요.</li><li><b>100턴쯤</b> 그때 제일 유리한 승리 고르기</li></ol>
+        ${known ? `<p>지금 땅만 보면 <b>${rank()[0].v.name}</b>가 잘 맞아요. 나중에 바뀌어도 괜찮아요.</p>` : ''}</div>
     </div></div>`;
   }
 
@@ -124,7 +172,7 @@
   function cardList() {
     const w = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const hit = CARDS.filter(c => (!c.ed || c.ed.includes(S.ed)) && (!cat || c.cat === cat) && w.every(x => [c.t, c.key, c.cat, c.why, ...c.do].join(' ').toLowerCase().includes(x)));
-    return hit.length ? hit.map(c => `<details><summary>${c.t}</summary><ol>${c.do.map(d => `<li>${d}</li>`).join('')}</ol><p>${c.why}</p>${c.rome ? `<p class="rome"><b>로마라면</b> ${c.rome}</p>` : ''}</details>`).join('')
+    return hit.length ? hit.map(c => `<details><summary>${c.t}</summary><ol>${c.do.map(d => `<li>${easy(d)}</li>`).join('')}</ol><p>${easy(c.why)}</p>${c.rome ? `<p class="rome"><b>로마라면</b> ${c.rome}</p>` : ''}</details>`).join('')
       : `<p>맞는 카드가 없어요. <a href="#notes">메모에 적어 두면</a> 다음에 카드로 만들 수 있어요.</p>`;
   }
   const cards = () => `<h2>무슨 일이 생겼어요?</h2>
@@ -150,13 +198,21 @@
     <div class="row" style="margin-top:10px">${askReset ? '<button type="button" class="main" data-act="reset">네, 비울게요</button><button type="button" data-act="noreset">취소</button>' : '<button type="button" data-act="askreset">새 판 시작</button>'}</div></div>`;
 
   // ── 그리기와 누르기 ──
-  const draw = () => { view.innerHTML = { guide, victory, cards, notes, setup }[tab()](); };
+  const draw = () => { shown = tab(); view.innerHTML = { first, guide, victory, cards, notes, setup }[tab()](); };
   const redraw = id => { draw(); if (id) document.getElementById(id)?.focus({ preventScroll: true }); };
 
   document.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
     if (d.step) setTurn(S.turn === 1 && d.step === '10' ? 10 : S.turn + +d.step);
     if (d.go) setTurn(+d.go);
+    if (d.w) { $('#word b').textContent = d.w; $('#word span').textContent = WORDS.find(w => w[0] === d.w)[1]; $('#word').hidden = false; e.preventDefault(); }
+    if (d.act === 'noword') $('#word').hidden = true;
+    if (d.start) { const i = +d.i; if (S.start[d.start] === i) delete S.start[d.start]; else S.start[d.start] = i; landToVictory(); save(); redraw(b.id); }
+    if (d.stepGo) {
+      S.step = +d.stepGo; save();
+      if (S.step === STEPS.length) { if (S.turn < startOf(CIV.stages[2])) setTurn(startOf(CIV.stages[2])); location.hash = '#guide'; }
+      else { redraw(); view.scrollIntoView({ block: 'start' }); }
+    }
     if (d.ans) { const i = +d.i; if (S.ans[d.ans] === i) delete S.ans[d.ans]; else S.ans[d.ans] = i; save(); redraw(b.id); }
     if (d.goal) { S.goal = S.goal === d.goal ? '' : d.goal; save(); redraw(); }
     if (d.cat != null) { cat = d.cat; redraw(); }
@@ -167,7 +223,7 @@
     if (d.act === 'copy') navigator.clipboard.writeText(S.notes.map(n => `${n.turn}턴: ${n.text}`).join('\n')).then(() => $('#msg').textContent = '복사했어요.', () => $('#msg').textContent = '복사가 막혔어요. 아래 글을 직접 선택해서 복사해 주세요.');
     if (d.act === 'askreset') { askReset = true; redraw(); }
     if (d.act === 'noreset') { askReset = false; redraw(); }
-    if (d.act === 'reset') { askReset = false; S = { ...S, turn: 1, goal: '', done: {}, ans: {} }; save(); top_(); location.hash = '#guide'; }
+    if (d.act === 'reset') { askReset = false; S = { ...S, turn: 1, goal: '', done: {}, ans: {}, start: {}, step: 0 }; save(); top_(); location.hash = '#first'; }
   });
   document.addEventListener('input', e => {
     const t = e.target;
@@ -182,7 +238,8 @@
     if (t.id === 'turn') t.value = S.turn;
     if (t.id === 'auto') { S.auto = t.checked; save(); if (S.auto) fromGame(game); }
   });
-  addEventListener('hashchange', () => { askReset = false; top_(); draw(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') $('#word').hidden = true; });
+  addEventListener('hashchange', () => { $('#word').hidden = true; askReset = false; top_(); draw(); });
 
   // ── 게임 기록 받기 (오버레이 프로그램에서만) ──
   function fromGame(g) {

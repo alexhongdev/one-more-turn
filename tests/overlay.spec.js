@@ -17,6 +17,9 @@ test('게임 위에 뜨고, 기록이 바뀌면 턴이 따라온다', async () =
   fs.appendFileSync(log, '45, CIVILIZATION_ROME, 4, 12, 9\n');
   await expect(page.locator('#turn')).toHaveValue('45', { timeout: 8000 });
   await expect(page.locator('.side').first()).toContainText('지금 4개');
+  await page.click('nav a[href="#first"]'); await page.locator('.all li button').last().scrollIntoViewIfNeeded();
+  await expect(page.locator('[data-win=close]')).toBeInViewport();
+  if (process.env.SHOT2) await page.screenshot({ path: process.env.SHOT2 });
   await page.click('[data-win=fold]');
   await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getSize()[1])).toBeLessThan(120);
   await app.close();
