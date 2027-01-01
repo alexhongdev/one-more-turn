@@ -10,7 +10,7 @@
   const TABS = ['first', 'guide', 'land', 'victory', 'cards', 'notes', 'setup', 'recap'];
   // 이번 판만의 설정. off 꺼 둔 승리, last 마지막 턴(0 은 모름), from 첫 턴, era 시작 시대, calm 야만인 없음, modes 게임 모드, mp 멀티플레이
   const plain = () => ({ off: [], last: 0, from: 1, era: 'ANCIENT', calm: false, modes: [], mp: false });
-  const fresh = () => ({ turn: 1, speed: 'standard', ed: 'gs', diff: 'chief', goal: '', done: {}, ans: {}, notes: [], draft: '', auto: true, start: {}, step: 0, civ: 'ROME', lang: 'en', seen: '', link: '', kept: null, story: null, old: null, size: '1.0', clear: '1.0', ...plain() });
+  const fresh = () => ({ turn: 1, speed: 'standard', ed: 'gs', diff: 'chief', goal: '', done: {}, ans: {}, notes: [], draft: '', auto: true, start: {}, step: 0, civ: 'ROME', lang: 'en', seen: '', link: '', kept: null, story: null, old: null, odd: [], size: '1.0', clear: '1.0', ...plain() });
 
   let S = fresh();
   try { S = { ...S, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch (e) {}
@@ -159,13 +159,18 @@
       ({ star, dot, spot }) => (here ? '' : `<path d="M${spot(m.a).join(' ')}L${spot(m.b).join(' ')}" stroke="#fff" stroke-width="5" stroke-dasharray="10 9"/>${dot(m.a)}`) + star(m.b),
       `별이 추천 자리${here ? '이고, 지금 서 있는 칸이에요' : '예요. 흰 점은 지금 위치예요'}`);
   }
+  // 지금 지을 수 있는 특수지구마다 어느 칸이 좋은지
+  function placeList() {
+    const list = landNow.places || []; if (!list.length) return '';
+    return `<h3 class="gap">지금 지을 수 있는 특수지구 자리</h3><ul class="todo">${list.map(p => `<li class="plain"><b>${esc(link.cities.find(c => c.x === p.x && c.y === p.y)?.name || '')}: ${nm(thing(p.base, p.own))}${p.n ? ` +${p.n}` : ''}</b><span class="soft">도시에서 ${p.say} 간 칸이에요. ${easy(p.why)}.</span></li>`).join('')}</ul>`;
+  }
   // 지도 탭: 내가 밝힌 땅 전체
   function landTab() {
     if (!landNow) return `<h2>내가 밝힌 땅</h2><p class="lead" style="display:block">게임과 연결되고 땅 읽기가 켜지면 여기에 지도가 나와요.</p>`;
     const home = link.cities.find(c => c.capital) || link.cities[0] || link.units.find(u => u.founds) || link.units[0], k = Object.keys(link.plots)[0]; if (!home && !k) return '<h2>내가 밝힌 땅</h2><p>아직 밝힌 땅이 없어요.</p>';
     const o = home ? [home.x, home.y] : k.split(',').map(Number), stars = [...landNow.settle, landNow.plan, landNow.build, landNow.hut].filter(x => x?.to).map(x => x.to);
     const wide = Math.max(1, innerWidth - 30), tall = Math.max(.6, Math.min(1.6, (innerHeight - 250) / wide)), w = W * 13;
-    return `<h2>내가 밝힌 땅</h2>${mapFig('land', o.join(), o, { x: 0, y: 0, w, h: w * tall }, ({ star, dot }) => link.units.map(u => dot([u.x, u.y])).join('') + stars.map(star).join(''), '별은 추천 자리, 흰 점은 내 유닛, 회색 도시는 다른 나라예요. 끌어서 옮기고, 마우스 휠로 확대해요.')}`;
+    return `<h2>내가 밝힌 땅</h2>${mapFig('land', o.join(), o, { x: 0, y: 0, w, h: w * tall }, ({ star, dot }) => link.units.map(u => dot([u.x, u.y])).join('') + stars.map(star).join(''), '별은 추천 자리, 흰 점은 내 유닛, 회색 도시는 다른 나라예요. 끌어서 옮기고, 마우스 휠로 확대해요.')}${placeList()}`;
   }
   const paint = kind => kind === 'tip' ? live() : draw(true);
   function zoom(kind, how, at) {
@@ -337,7 +342,7 @@
     <textarea id="draft" aria-label="메모" placeholder="예: 도시국가가 갑자기 나한테 전쟁을 걸었다. 왜지?">${esc(S.draft)}</textarea>
     <div class="row"><button type="button" class="main" data-act="add">저장</button>${S.notes.length ? '<button type="button" data-act="copy">전부 복사</button>' : ''}</div>
     <p id="msg" class="lead" role="status"></p>
-    <ul class="notes">${S.notes.map((n, i) => `<li><b>${+n.turn}턴</b><span>${esc(n.text)}</span><button type="button" data-del="${i}">지우기</button></li>`).join('')}</ul>`;
+    <ul class="notes">${S.notes.map((n, i) => `<li><b>${+n.turn}턴</b><span>${esc(n.text)}</span><button type="button" data-del="${i}">지우기</button></li>`).join('')}</ul>${oddList()}`;
 
   // ── 설정 ──
   const pick = (id, obj, v) => `<select id="${id}">${Object.entries(obj).map(([k, n]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${Array.isArray(n) ? n[0] : n}</option>`).join('')}</select>`;
@@ -376,6 +381,11 @@
     if (d.act === 'nowstage') { peek = null; redraw(); }
     if (d.w) { $('#word b').textContent = d.w + (S.lang === 'en' ? ` (${WORD[d.w][2]})` : ''); $('#word span').textContent = WORD[d.w][1]; $('#word').hidden = false; e.preventDefault(); }
     if (d.act === 'update') GAME?.update?.('install');
+    if (d.act === 'odd') odd();
+    if (d.act === 'oddclose') { oddOpen = false; $('#odd').innerHTML = ''; oddBox(); }
+    if (d.act === 'oddcopy') copyOut(oddText(S.odd.slice(0, 1))).then(ok => { const p = $('#odd .soft'); if (p) p.textContent = ok ? '복사했어요. Claude에게 붙여 넣어 주세요.' : '복사가 막혔어요. 메모 탭에서 다시 눌러 봐요.'; });
+    if (d.act === 'oddall') copyOut(oddText(S.odd)).then(ok => { $('#msg').textContent = ok ? '복사했어요. Claude에게 붙여 넣어 주세요.' : '복사가 막혔어요. 한 번 더 눌러 봐요.'; });
+    if (d.act === 'oddclear') { S.odd = []; save(); redraw(); }
     if (d.act === 'noword') $('#word').hidden = true;
     if (d.start) { const i = +d.i; if (S.start[d.start] === i) delete S.start[d.start]; else S.start[d.start] = i; landToVictory(); save(); redraw(b.id); }
     if (d.stepGo) {
@@ -440,6 +450,7 @@
     const t = e.target;
     if (t.id === 'turn' && t.value) setTurn(+t.value);
     if (t.id === 'q') { q = t.value; $('#hits').innerHTML = cardList(); }
+    if (t.id === 'oddsay' && S.odd[0]) { S.odd[0].say = t.value; save(); }
     if (t.id === 'draft') { S.draft = t.value; save(); }
     if (t.dataset.done) { if (t.checked) S.done[t.dataset.done] = 1; else delete S.done[t.dataset.done]; save(); if (t.dataset.done.startsWith('road-')) { redraw(); live(); } }
   });
@@ -536,6 +547,26 @@
   }
 
   // 지금 추천: 버튼을 안 눌러도 저절로 바뀌어요
+  // ── 이상해요: 추천이 이상할 때 그때 상황을 적어 둬요. 밖으로 보내지 않고, 복사만 해요 ──
+  let lastTips = [], oddOpen = false;
+  function snap() {
+    const s = link?.turn ? link : null, keep = {};
+    if (s) { const g = grid(s), at = [...lastTips.filter(x => x.to).map(x => x.to), ...s.cities.map(c => [c.x, c.y]), ...s.units.map(u => [u.x, u.y])]; for (const p of at) for (const x of g.around(p, 3)) if (x.q && Object.keys(keep).length < 160) { const q = x.q; keep[x.p.join()] = [q.t, q.f, q.r, q.fl, q.y.join('/'), q.o, q.i, q.l].join(' '); } }
+    const { plots, ...rest } = s || {};
+    return { version: PATCH.version, server: ENV.name, turn: game?.turn ?? S.turn, civ: S.civ, speed: S.speed, diff: S.diff, ed: S.ed, goal: goalKey(), start: S.start, tips: lastTips.map(x => [x.id, x.t, x.how]), game: s ? undefined : game, link: s ? rest : undefined, tiles: keep };
+  }
+  const oddText = a => a.map(x => `[운명6 이상해요] ${x.turn}턴. ${x.say || '(설명 없음)'}\n${x.data}`).join('\n\n');
+  const copyOut = text => navigator.clipboard.writeText(text).then(() => true, () => false);
+  function oddBox() {
+    const box = $('#odd'); box.hidden = $('#live').hidden; if (box.hidden) { oddOpen = false; box.innerHTML = ''; return; }
+    if (!box.firstChild || !oddOpen && !box.querySelector('[data-act=odd]')) box.innerHTML = '<button type="button" data-act="odd">추천이 이상해요</button>';
+  }
+  function odd() {
+    S.odd = [{ turn: game?.turn ?? S.turn, say: '', data: JSON.stringify(snap()) }, ...S.odd].slice(0, 5); save(); oddOpen = true;
+    $('#odd').innerHTML = `<label for="oddsay">적어 뒀어요. 뭐가 이상했어요? <small>안 적어도 돼요</small></label><input id="oddsay" type="text" maxlength="200" placeholder="예: 거기는 산이라 못 지어요"><div class="row"><button type="button" class="main" data-act="oddcopy">복사하기</button><button type="button" data-act="oddclose">닫기</button></div><p class="soft" role="status">게임을 계속해도 돼요. 메모 탭에 남아 있어요.</p>`;
+  }
+  const oddList = () => S.odd.length ? `<h3 class="gap">이상했던 추천 ${S.odd.length}개</h3><p class="soft">복사해서 Claude에게 붙여 넣으면 원인을 찾아 고칠 수 있어요. 게임 상황만 들어 있고, 밖으로 저절로 보내지 않아요.</p><div class="row"><button type="button" class="main" data-act="oddall">전부 복사</button><button type="button" data-act="oddclear">지우기</button></div><ul class="notes">${S.odd.map(x => `<li><b>${+x.turn}턴</b><span>${esc(x.say || '설명 없음')}</span></li>`).join('')}</ul>` : '';
+
   function live() {
     const here = ['first', 'guide'].includes(tab()), g = game; told = new Set();
     $('#linkbox').innerHTML = (here && up.state === 'ready' && !up.game && !g ? `<div class="linkbox"><h3>새 버전이 준비됐어요</h3><p>게임을 안 할 때 저절로 바뀌어요. 지금 바꿔도 돼요.</p><div class="row"><button type="button" class="main" data-act="update">지금 바꾸기</button></div></div>` : '') + (here && S.auto ? linkBox() : '');
@@ -543,7 +574,7 @@
     const box = $('#live'), one = $('#top1'); one.hidden = !folded || !g || !S.auto;
     const tips = g && S.auto && (here || folded) ? coach(g, { r: rate(), level: level(), p: plan(S.start, level(), S.civ, rules()), land: landNow, now: rules(), road: road() }) : [];
     if (!one.hidden) { one.innerHTML = `<b>${+g.turn}턴</b> ${nm(esc(tips[0].t))}`; told = new Set(); }
-    box.hidden = !g || !S.auto || !here; if (box.hidden) { box.innerHTML = liveHtml = ''; return; }
+    lastTips = tips; box.hidden = !g || !S.auto || !here; oddBox(); if (box.hidden) { box.innerHTML = liveHtml = ''; return; }
     let drew = false; // 지도는 제일 급한 것 하나에만 그려요
     const tip = x => { const map = !drew && x.map; drew ||= !!map; const say = f => f(esc(x.how.replace('{별}', map ? '그림의 별 자리예요. ' : ''))); return `<li><b>${nm(esc(x.t))}</b><span>${say(easy)}</span>${map ? landMap(map) : ''}<span class="soft">${easy(esc(x.why))}</span></li>`; };
     const html = `<h2>지금 추천 <small>${+g.turn}턴</small></h2>

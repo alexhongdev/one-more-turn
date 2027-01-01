@@ -217,3 +217,6 @@ html.mini{opacity:var(--clear,1)}
 .todo .plain{padding:14px 0}.todo .plain .soft{display:block;color:var(--soft);margin-top:2px}
 .tale{border-collapse:collapse;width:100%;margin-top:8px}.tale th,.tale td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line)}.tale small{color:var(--soft);white-space:nowrap}
 .gap{margin:22px 0 6px}.way .prog{margin:0 0 8px;font-weight:600}
+/* 추천이 이상해요 */
+#odd{max-width:1120px;margin:8px auto 0;padding:0 16px}#odd>button{border:0;background:none;color:var(--soft);text-decoration:underline;padding:8px 0;min-height:36px}#odd label{display:block;font-weight:600}#odd label small{font-weight:400;color:var(--soft)}
+#odd input{width:100%;margin:6px 0 8px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:none;color:inherit;font:inherit}#odd .soft{color:var(--soft);margin-top:6px}.mini #odd{padding:0 14px}.folded #odd{display:none}
