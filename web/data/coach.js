@@ -40,7 +40,13 @@ function coach(g, { r = 1, level = 'easy', p, land, now = {}, road = null }) {
   if (idle) {
     const early = idle.capital && turn <= 60 * r && !now.late ? nextBuild(g, p) : '', item = early ? '' : cityPick(idle, road, g);
     const pick = early || (item ? thing(item, idle.can[item]) : !p.rome && !idle.capital && !idle.can ? '기념비' : ''), goal = item && road?.list.find(x => !x.ok && x.want?.includes(item));
-    add('idle', pick ? `${idle.name}에서 ${withJosa(pick, '을', '를')} 만들어요` : `${idle.name}에서 만들 걸 골라요`, `오른쪽 아래 [생산 선택|Choose Production]을 누르고 목록에서 ${pick ? withJosa(pick, '을', '를') : '특수지구나 건설자를'} 골라요.`,
+    const kind = item || early && Object.keys(THINGS).find(k => THINGS[k] === early), place = kind && land?.places?.find(x => x.x === idle.x && x.y === idle.y && x.base === kind);
+    if (place) out.push({ // 어느 칸에 놓을지까지 알 때
+      id: 'idle', to: place.to, map: place.map, t: `${idle.name}에서 ${withJosa(pick, '을', '를')} 만들어요`,
+      how: `[생산 선택|Choose Production]에서 ${withJosa(pick, '을', '를')} 고르고, 도시에서 ${place.say} 간 칸을 눌러요. {별}${place.n ? `게임에 +${place.n}이라고 보이면 맞아요.` : ''}`,
+      why: `${place.why}. ${place.note ? place.note + '. ' : ''}한 번 지으면 못 옮겨요.${goal ? ` ${VICTORY[road.goal].name}로 가는 길이에요.` : ''}`,
+    });
+    else add('idle', pick ? `${idle.name}에서 ${withJosa(pick, '을', '를')} 만들어요` : `${idle.name}에서 만들 걸 골라요`, `오른쪽 아래 [생산 선택|Choose Production]을 누르고 목록에서 ${pick ? withJosa(pick, '을', '를') : '특수지구나 건설자를'} 골라요.`,
       early ? p.buildWhy : goal ? `${VICTORY[road.goal].name}로 가는 길이에요. 할 일: ${goal.t}` : pick === '기념비' ? '문화가 나와서 땅이 빨리 넓어지고 사회 제도도 빨라져요.' : pick ? '지금 이 도시에서 지을 수 있는 것 중에 제일 쓸모가 커요.' : '생산을 비워 두면 그만큼 손해예요.');
   }
   const next = g.known ? p.tech.find(t => !g.known.includes(techKey(t))) : p.tech[g.techs];
@@ -75,7 +81,7 @@ function coach(g, { r = 1, level = 'easy', p, land, now = {}, road = null }) {
   if (g.sad?.length) add('sad', `${g.sad[0].name} 사람들이 불만이에요`, '아직 없는 종류의 사치 자원을 개발하거나, 남는 사치 자원을 다른 문명 것과 바꿔요.', `쾌적도가 ${Math.abs(g.sad[0].amenity)}만큼 모자라요. 그러면 성장과 생산이 느려져요.`);
   const want = [[100, 5], [60, 3], [30, 2]].find(([t]) => turn > t * r);
   if (want && g.cities < want[1] && !settler && !(waiting > 0)) add('more', '개척자를 하나 더 뽑아요', '생산력이 제일 좋은 도시에서 개척자를 골라요.', `이때쯤 도시가 ${want[1]}개면 좋은데 지금 ${g.cities}개예요. ${p.rome ? '로마는 새 도시마다 기념비가 공짜예요.' : '도시가 많을수록 강해져요.'}`);
-  if (turn > 50 * r && !Object.keys(g.built).some(i => /^DISTRICT/.test(i)) && !g.making.some(m => /^DISTRICT/.test(m.item))) add('campus', '첫 특수지구를 지어요', '문자(Writing)를 연구했다면 도시에서 캠퍼스를 골라요. 산 옆에 숫자가 큰 칸이 좋아요.', '특수지구는 늦게 지을수록 비싸져요.');
+  if (turn > 50 * r && !out.some(x => x.id === 'idle' && x.to) && !Object.keys(g.built).some(i => /^DISTRICT/.test(i)) && !g.making.some(m => /^DISTRICT/.test(m.item))) add('campus', '첫 특수지구를 지어요', '문자(Writing)를 연구했다면 도시에서 캠퍼스를 골라요. 산 옆에 숫자가 큰 칸이 좋아요.', '특수지구는 늦게 지을수록 비싸져요.');
   // 급한 게 적으면, 승리까지 가는 길에서 지금 할 일을 보여 줘요
   const step = road?.now;
   if (step && turn > 30 * r && !out.some(x => x.id === step.id || x.id === 'more' && step.id === 'city')) add('road', step.t, step.how, `${step.why} (${VICTORY[road.goal].name} ${road.count + 1}/${road.list.length}단계)`);

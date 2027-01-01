@@ -178,6 +178,38 @@ function planTip(s, g, c, cities, r) {
 }
 const esc = t => String(t).replace(/[[\]|{}]/g, ' '); // 도시 이름에 우리가 쓰는 기호가 있으면 빼요
 
+// ── 특수지구: 어느 칸에 놓을지 ──
+// 놓을 수 있는 칸과 보너스 숫자는 게임이 계산한 그대로예요. 여기서는 그 칸에서 잃는 땅까지 따져서 하나를 골라요.
+const GAIN = { CAMPUS: ['과학', 2.2], HOLY_SITE: ['신앙', 2], THEATER: ['문화', 2.3], INDUSTRIAL_ZONE: ['생산력', 2.3], COMMERCIAL_HUB: ['골드', 1.1], HARBOR: ['골드', 1.1], AQUEDUCT: ['', 0], ENCAMPMENT: ['', 0], SPACEPORT: ['', 0] }; // [무엇이 늘어나는지, 1의 값어치]
+// 보너스가 왜 생기는지. 게임 데이터의 규칙과 같은 것만 적었어요. 그 문명만의 특수지구는 규칙이 달라서 숫자만 말해요
+const NEXT_TO = {
+  CAMPUS: [['산', q => has(q, 'm')], ['산호초', q => q.f === 'REEF'], ['지열 균열', q => /^GEOTHERMAL/.test(q.f)], ['열대우림', q => q.f === 'JUNGLE', 2]],
+  HOLY_SITE: [['산', q => has(q, 'm')], ['숲', q => q.f === 'FOREST', 2]], THEATER: [], COMMERCIAL_HUB: [],
+  HARBOR: [['바다 자원', q => has(q, 'w') && q.r], ['도시', q => has(q, 'x')]], INDUSTRIAL_ZONE: [['광산', q => q.i === 'MINE'], ['채석장', q => q.i === 'QUARRY']],
+};
+const lost = (q, base) => (q.y[0] + q.y[1] * 1.15 + q.y[2] * .35) * (base === 'SPACEPORT' ? 1 : .5) + (q.i ? 1.5 : 0) + (q.c === 'B' ? 1 : 0); // 특수지구를 놓으면 그 칸의 식량과 생산력, 시설은 없어져요
+function placeAll(s, g) {
+  const rate = (p, x) => {
+    const q = g.at([x[0], x[1]]); if (!q || q.o !== 'm' || has(q, 'x', 'n') || g.dist([p.x, p.y], x) > 3) return null;
+    const rival = p.base === 'ENCAMPMENT' ? Math.min(12, ...s.others.filter(o => o[2]).map(o => g.dist([o[0], o[1]], x))) : 0; // 주둔지는 이웃 나라 쪽으로
+    return x[2] * (GAIN[p.base]?.[1] ?? 1) - lost(q, p.base) - rival * .4 - g.dist([p.x, p.y], x) * .15;
+  };
+  const list = (s.spots || []).map(p => ({ ...p, rated: p.at.map(x => ({ x, v: rate(p, x) })).filter(a => a.v != null).sort((a, b) => b.v - a.v) })).filter(p => p.rated.length);
+  return list.map(p => {
+    // 다른 특수지구에 훨씬 더 좋은 칸이면 남겨 둬요
+    const keep = x => Math.max(0, ...list.filter(o => o !== p && o.x === p.x && o.y === p.y && o.rated[0].x[0] === x[0] && o.rated[0].x[1] === x[1]).map(o => (o.rated[0].v - (o.rated[1]?.v ?? o.rated[0].v - 3)) * .6));
+    const best = p.rated.map(a => ({ ...a, v: a.v - keep(a.x) })).sort((a, b) => b.v - a.v)[0].x, to = [best[0], best[1]], n = best[2], q = g.at(to), why = [], top = Math.max(...p.rated.map(a => a.x[2]));
+    if (!p.own) for (const [name, f, pair] of NEXT_TO[p.base] || []) { const k = g.around(to, 1).filter(x => x.d && x.q && f(x.q)).length; if (k >= (pair || 1)) why.push(`${name} ${k}칸`); }
+    if (!p.own && p.base === 'COMMERCIAL_HUB' && has(q, 'r')) why.push('강');
+    const home = [p.x, p.y], gain = GAIN[p.base]?.[0];
+    return {
+      x: p.x, y: p.y, base: p.base, own: p.own, to, n, say: g.say(home, to), map: picture(s, g, home, to),
+      why: gain && n ? `${why.length ? `${why.join(', ')} 옆이라 ` : '여기에 놓으면 '}${josa(gain, '이', '가')} 턴마다 ${n} 더 나와요` : gain ? '지금은 옆 땅 보너스가 있는 칸이 없어서, 제일 덜 아까운 칸을 골랐어요' : p.base === 'ENCAMPMENT' ? '도시를 지키기 좋고 덜 아까운 칸이에요' : '잃는 땅이 제일 적은 칸이에요',
+      note: top > n ? `숫자만 보면 +${top}인 칸도 있지만, 거기는 땅이 더 아깝거나 다른 특수지구에 더 좋아요` : '',
+    };
+  });
+}
+
 // ── 건설자: 어느 칸에 뭘 지을지 ──
 function workFor(s, q) {
   const know = t => !t || s.techs.includes(t), rough = /^(FOREST|JUNGLE|MARSH)/.test(q.f);
@@ -243,7 +275,7 @@ function lookAtLand(s, r = 1) {
   for (const u of s.units.filter(x => x.founds).slice(0, 3)) { const t = settleTip(s, g, u, taken, r); go.push(t); if (t.to) taken.push(t.to); }
   const maker = s.cities.find(c => c.making === 'UNIT_SETTLER'), home = s.cities.find(c => c.capital) || s.cities[0], first = s.units.find(x => x.founds);
   return {
-    settle: go, plan: !go.length && maker ? planTip(s, g, maker, taken, r) : null, build: buildTip(s, g, r), hut: hutTip(s, g),
+    settle: go, plan: !go.length && maker ? planTip(s, g, maker, taken, r) : null, build: buildTip(s, g, r), hut: hutTip(s, g), places: placeAll(s, g),
     start: home ? answers(s, g, [home.x, home.y], r) : first ? answers(s, g, go[0].to || [first.x, first.y], r) : {},
   };
 }

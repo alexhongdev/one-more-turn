@@ -109,6 +109,14 @@ local function plotAt(index)
 			IsNEOfRiver = get(function(t) return t.river ~= nil and string.find(t.river, "3") ~= nil end),
 			GetOwner = look(function(t) return t.owner or -1 end),
 		}
+		-- Where a district may go and the bonus there: WORLD.players[1].cities[id].spots
+		local function spot(city, district)
+			for _, s in ipairs(((WORLD.players[1].cities[city] or {}).spots or {})[GameInfo.Districts[district].DistrictType] or {}) do
+				if s[1] == index % WORLD.w and s[2] == math.floor(index / WORLD.w) then return s[3] end
+			end
+		end
+		plots[index].CanHaveDistrict = function(_, district, owner, city) if owner ~= 0 then CHEATS[#CHEATS + 1] = "district of " .. owner end return spot(city, district) ~= nil end
+		plots[index].GetAdjacencyYield = function(_, owner, city, district, kind) if owner ~= 0 then CHEATS[#CHEATS + 1] = "bonus of " .. owner end return kind == 3 and spot(city, district) or 0 end
 		plots[index].GetYield = function(_, kind)
 			if not tile(index).revealed then CHEATS[#CHEATS + 1] = "yield " .. index end
 			return tile(index).yields[kind + 1]
@@ -124,6 +132,13 @@ Map = {
 		local up = WORLD.north
 		return plotAt((y + up) * WORLD.w + x + (y % 2 == WORLD.odd and 1 or 0))
 	end,
+	GetCityPlots = function() return { GetPurchasedPlots = function(_, city)
+		local out = {}
+		for index = 0, WORLD.w * WORLD.h - 1 do
+			if tile(index).owner == 0 and math.abs(index % WORLD.w - city:GetX()) < 5 then out[#out + 1] = index end
+		end
+		return out
+	end } end,
 	GetContinentPlotsWaterAvailability = function() return WORLD.lens.f, WORLD.lens.c, WORLD.lens.n, WORLD.lens.x end,
 }
 
@@ -142,11 +157,12 @@ local function unitOf(u)
 		GetBuildCharges = function() return u.charges or 0 end,
 	}
 end
-local function cityOf(c, mine)
+local function cityOf(c, mine, id)
 	local city = { GetX = function() return c.x end, GetY = function() return c.y end }
 	if not mine then
 		return setmetatable(city, { __index = function(_, k) CHEATS[#CHEATS + 1] = "other city " .. k return function() return 0 end end })
 	end
+	city.GetID = function() return id end
 	city.GetName = function() return c.key end
 	city.GetPopulation = function() return c.pop end
 	city.IsCapital = function() return c.capital == true end
@@ -172,7 +188,7 @@ end
 local function playerOf(data, mine)
 	local units, cities = {}, {}
 	for i, u in ipairs(data.units or {}) do units[i] = unitOf(u) end
-	for i, c in ipairs(data.cities or {}) do cities[i] = cityOf(c, mine) end
+	for i, c in ipairs(data.cities or {}) do cities[i] = cityOf(c, mine, i) end
 	local player = {
 		IsAlive = function() return true end,
 		IsMajor = function() return data.major ~= false end,

@@ -10,7 +10,7 @@ const KIND = { COTTON: 'LUXURY', WINE: 'LUXURY', STONE: 'BONUS', FISH: 'BONUS', 
 const GIVES = { COTTON: [0, 0, 3], WINE: [1, 0, 1], STONE: [0, 1, 0], FISH: [1, 0, 0], WHEAT: [1, 0, 0], HORSES: [1, 1, 0], IRON: [0, 0, 0] };
 const names = {
   terrains: ['GRASS', 'PLAINS', 'DESERT', 'TUNDRA'].flatMap(t => ['', '_HILLS', '_MOUNTAIN'].map(k => `TERRAIN_${t}${k}`)).concat('TERRAIN_COAST'),
-  features: ['FEATURE_FOREST'], improvements: ['IMPROVEMENT_GOODY_HUT', 'IMPROVEMENT_BARBARIAN_CAMP', 'IMPROVEMENT_PLANTATION'],
+  features: ['FEATURE_FOREST'], improvements: ['IMPROVEMENT_GOODY_HUT', 'IMPROVEMENT_BARBARIAN_CAMP', 'IMPROVEMENT_PLANTATION', 'IMPROVEMENT_MINE'],
   resources: Object.entries(KIND).map(([r, k]) => ({ ResourceType: 'RESOURCE_' + r, ResourceClassType: 'RESOURCECLASS_' + k })),
   units: ['SETTLER', 'WARRIOR', 'SCOUT', 'BUILDER', 'SLINGER', 'TRADER'].map(u => ({ UnitType: 'UNIT_' + u, FoundCity: u === 'SETTLER' })),
   techs: ['TECH_MINING', 'TECH_POTTERY', 'TECH_IRRIGATION', 'TECH_ANIMAL_HUSBANDRY', 'TECH_WRITING', 'TECH_EDUCATION', 'TECH_SMART_MATERIALS'],
@@ -33,7 +33,7 @@ function world({ rows, north = 1, odd = 1, see = [], fog = [], tiles = {}, me = 
   for (const [x, y, n] of see) for (const [a, b] of near(x, y, n)) Object.assign(list[at(a, b)], { revealed: true, visible: true });
   for (const [x, y, n] of fog) for (const [a, b] of near(x, y, n)) list[at(a, b)].revealed = true; // 전에 봤지만 지금은 안개에 가린 땅
   const cities = [...(me.cities || []), ...others.flatMap(p => p.cities)], lens = { f: [], c: [], n: [], x: [] };
-  for (const c of me.cities || []) { for (const [a, b] of near(c.x, c.y, 1)) list[at(a, b)].owner = 0; Object.assign(list[at(c.x, c.y)], { city: true, district: true }); }
+  for (const c of me.cities || []) { for (const [a, b] of near(c.x, c.y, c.wide || 1)) list[at(a, b)].owner = 0; Object.assign(list[at(c.x, c.y)], { city: true, district: true }); }
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const t = list[at(x, y)], side = near(x, y, 1).map(([a, b]) => list[at(a, b)]);
     t.fresh = !t.water && (!!t.river || side.some(s => s.lake)); t.coastal = !t.water && side.some(s => s.water && !s.lake);

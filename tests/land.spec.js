@@ -102,3 +102,21 @@ test('시작 땅 질문에 대신 답한다', async () => {
   const snow = await read(world({ rows: plain(20, 12, 't'), see: [[9, 5, 3]], me: { cities: [city(9, 5)] }, others: [{ major: true, cities: [{ x: 12, y: 5 }] }], turn: 30 }));
   expect(lookAtLand(snow).start).toMatchObject({ water: 2, land: 2, mtn: 1, near: 0 });
 });
+
+// ── 특수지구 자리 ──
+const campus = (spots, more = {}) => ({ ...city(9, 5, { making: undefined, wide: 3, has: [], can: Object.keys(spots), spots }), ...more });
+const places = async (o, ...cs) => lookAtLand(await read(world({ rows: plain(20, 12), see: [[9, 5, 5]], me: { cities: cs }, ...o }))).places;
+test('특수지구는 보너스가 큰 칸에 놓고, 방향과 이유를 말한다', async () => {
+  const rows = put(plain(20, 12), [[12, 5, '^'], [11, 6, '^']]), [p] = await places({ rows }, campus({ DISTRICT_CAMPUS: [[11, 5, 2], [8, 5, 0], [9, 6, 1]] }));
+  expect(p).toMatchObject({ base: 'CAMPUS', to: [11, 5], n: 2, say: '오른쪽으로 2칸', note: '' }); expect(p.why).toBe('산 2칸 옆이라 과학이 턴마다 2 더 나와요'); expect(p.map.tiles.length).toBeGreaterThan(10);
+});
+test('보너스가 비슷하면 잃는 땅이 적은 칸을 고르고, 왜 숫자가 작은지 말한다', async () => {
+  const [p] = await places({ tiles: { '11,5': { improvement: 'IMPROVEMENT_MINE', yields: [2, 4, 1] } } }, campus({ DISTRICT_CAMPUS: [[11, 5, 3], [8, 5, 2]] }));
+  expect(p.to).toEqual([8, 5]); expect(p.note).toContain('+3인 칸도 있지만');
+  const [q] = await places({}, campus({ DISTRICT_CAMPUS: [[11, 5, 0], [8, 5, 0]] })); expect(q.to).toEqual([8, 5]); expect(q.why).toContain('보너스가 있는 칸이 없어서'); // 못 지어낸 이유를 꾸미지 않아요
+});
+test('다른 특수지구에 훨씬 좋은 칸은 남겨 둔다', async () => {
+  const two = await places({}, campus({ DISTRICT_CAMPUS: [[10, 5, 5], [8, 5, 1]], DISTRICT_SEOWON: [[10, 5, 2], [8, 5, 2]] }));
+  expect(two.map(p => [p.own, p.to.join()])).toEqual([['', '10,5'], ['SEOWON', '8,5']]);
+  expect(await places({}, campus({ DISTRICT_CAMPUS: [[10, 5, 5]] }, { can: [] }))).toEqual([]);
+});

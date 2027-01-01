@@ -20,6 +20,7 @@
 --   R the game's own recommended settle spots
 --   P map tiles        L settler lens colour of tiles
 --   D what each own city has and can build (only things the guide talks about)
+--   A tiles where a city can place a district now, with the bonus the game shows there
 --   V how far this player is towards each victory, as in World Rankings
 --   Y science, culture and faith per turn
 --   T current tech     K known techs     I current civic   J known civics
@@ -330,22 +331,45 @@ local function goods()
 	return out_
 end
 
+-- cityX,cityY,district,x y bonus x y bonus ...
+-- The same answers the game's own placement view gives: where it may go, and
+-- the number shown on the tile. Own tiles only.
+local function spots(me, city, item)
+	local found = { city:GetX() .. "," .. city:GetY() .. "," .. item.text .. "," }
+	for _, index in ipairs(Map.GetCityPlots():GetPurchasedPlots(city)) do
+		local plot = Map.GetPlotByIndex(index)
+		if plot ~= nil and not plot:IsCity() and plot:GetDistrictType() < 0 and plot:CanHaveDistrict(item.row.Index, me, city:GetID()) then
+			local bonus = 0
+			for yield = 0, 5 do
+				bonus = bonus + math.max(0, plot:GetAdjacencyYield(me, city:GetID(), item.row.Index, yield))
+			end
+			found[#found + 1] = plot:GetX() .. " " .. plot:GetY() .. " " .. short(bonus)
+		end
+	end
+	return #found > 1 and found[1] .. table.concat(found, " ", 2) or nil
+end
+
 -- x,y,things it has,things it can start now
 local function reportDetail(me)
 	if not m_cityDirty then
 		return
 	end
-	local all, items = goods(), {}
+	local all, items, places = goods(), {}, {}
 	for _, city in Players[me]:GetCities():Members() do
 		local has, can = {}, {}
 		local districts, buildings, queue = city:GetDistricts(), city:GetBuildings(), city:GetBuildQueue()
 		local function start(item)
 			if queue:CanProduce(item.row.Hash, true) and queue:CanProduce(item.row.Hash, false, true) then
 				can[#can + 1] = item.text
+				return true
 			end
 		end
 		for _, item in ipairs(all.districts) do
-			if districts:HasDistrict(item.row.Index, true) then has[#has + 1] = item.text else start(item) end
+			if districts:HasDistrict(item.row.Index, true) then
+				has[#has + 1] = item.text
+			elseif start(item) then
+				places[#places + 1] = try(function() return spots(me, city, item) end, nil)
+			end
 		end
 		for _, item in ipairs(all.buildings) do
 			if buildings:HasBuilding(item.row.Index) then has[#has + 1] = item.text else start(item) end
@@ -355,6 +379,7 @@ local function reportDetail(me)
 	end
 	m_cityDirty = false
 	listIfNew("D", items)
+	listIfNew("A", places)
 end
 
 -- This player's own line of the World Rankings screen.
@@ -736,7 +761,7 @@ local function start()
 	end
 	print(TAG .. "S|0|on")
 	watch({ "LoadGameViewStateDone", "LocalPlayerTurnBegin", "CityAddedToMap", "ImprovementAddedToMap", "InfluenceChanged", "TradeRouteActivityChanged" }, mark)
-	watch({ "LocalPlayerTurnBegin", "CityAddedToMap", "CityProductionChanged", "CityProductionCompleted", "ResearchCompleted", "CivicCompleted", "DistrictAddedToMap", "DistrictBuildProgressChanged", "BuildingAddedToMap" }, markCities)
+	watch({ "LocalPlayerTurnBegin", "CityAddedToMap", "CityProductionChanged", "CityProductionCompleted", "ResearchCompleted", "CivicCompleted", "DistrictAddedToMap", "DistrictBuildProgressChanged", "BuildingAddedToMap", "CityTileOwnershipChanged", "ImprovementAddedToMap", "FeatureRemovedFromMap" }, markCities)
 	watch({ "TeamVictory" }, onTeamVictory)
 	watch({ "PlayerDefeat" }, onPlayerDefeat)
 	watch({ "UnitMoveComplete", "UnitAddedToMap", "UnitRemovedFromMap", "UnitChargesChanged", "CityProductionChanged", "CityMadePurchase", "ResearchChanged", "CivicChanged", "TreasuryChanged" }, markMine)

@@ -69,6 +69,12 @@ test('내 도시가 가진 것과 지금 만들 수 있는 것을 읽는다', as
   await g.change(world({ ...start, me: { ...start.me, cities: [{ ...seoul, has: [...seoul.has, 'BUILDING_LIBRARY'], can: ['BUILDING_MADRASA'] }] } }), 'fire("BuildingAddedToMap")'); for (const l of await g.lines()) r.line(l);
   expect(r.state.detail[0]).toMatchObject({ has: [['CAMPUS', 'SEOWON'], ['MONUMENT'], ['LIBRARY']], can: { UNIVERSITY: 'MADRASA' } });
 });
+test('특수지구를 놓을 수 있는 내 칸과, 게임이 보여 주는 보너스를 읽는다', async () => {
+  const c = { ...seoul, has: [], can: ['DISTRICT_SEOWON'], later: ['DISTRICT_SPACEPORT'], spots: { DISTRICT_SEOWON: [[10, 5, 4], [8, 5, 1.5], [12, 5, 9]], DISTRICT_SPACEPORT: [[10, 5, 0]] } };
+  const { g, r, s } = await readAll({ cities: [c] });
+  expect(s.spots).toEqual([{ x: 9, y: 5, base: 'CAMPUS', own: 'SEOWON', at: [[8, 5, 1.5], [10, 5, 4]] }]); // (12,5)는 내 땅이 아니에요. 우주 공항은 아직 못 지어요
+  await g.change(world({ ...start, me: { ...start.me, cities: [{ ...c, can: [] }] } }), 'fire("CityProductionChanged")'); for (const l of await g.lines()) r.line(l); expect(r.state.spots).toEqual([]);
+});
 test('승리까지 얼마나 왔는지와 턴마다 얻는 것을 읽는다', async () => {
   const { s } = await readAll({ cities: [seoul, { ...seoul, key: 'B', x: 9, y: 4, capital: false, taken: 1 }], yields: [31.24, 12, 4.5], tourists: 14, religion: 2, stats: { done: { PROJECT_LAUNCH_EARTH_SATELLITE: 1 }, light: 12, per: 3, dip: 6, follow: 4 } }, { others: [{ major: true, home: 20, cities: [] }, { major: true, home: 33, cities: [] }, { major: false, home: 99, cities: [] }] });
   expect(s.win).toEqual({ done: { LAUNCH_EARTH_SATELLITE: 1 }, light: 12, lightNeed: 50, lightPer: 3, dip: 6, tour: 14, tourNeed: 34, caps: 1, faith: true, follow: 4 });

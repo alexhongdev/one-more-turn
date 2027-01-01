@@ -380,6 +380,22 @@ test('승리까지 가는 길에 빠진 글이 없고, 게임 모드가 읽어 �
   }, read);
   expect(bad).toEqual([]);
 });
+test('도시가 비면 특수지구를 어느 칸에 놓을지까지 지도와 함께 알려 준다', async ({ page }) => {
+  await overlay(page); const live = page.locator('#live'), c = { ...HOME, name: 'Seoul', wide: 3, making: undefined, has: ['BUILDING_MONUMENT'], can: ['DISTRICT_SEOWON'], spots: { DISTRICT_SEOWON: [[10, 6, 4], [11, 6, 1]] } };
+  await page.evaluate(s => window.sendLand(s), await see({ ...LAND, civ: 'KOREA', turn: 90, see: [[10, 6, 4]], me: { cities: [c, TWO[1]], tech: 'TECH_MINING' } }));
+  await expect(live.locator('li').first()).toContainText('Seoul에서 캠퍼스(Seowon)를 만들어요'); await expect(live.locator('li').first()).toContainText('도시에서 왼쪽으로 2칸 간 칸을 눌러요. 그림의 별 자리예요. 게임에 +4'); await expect(live.locator('.lm polygon[fill="#f2b632"]')).toHaveCount(1); await expect(live).toContainText('한 번 지으면 못 옮겨요');
+  await page.click('nav a[href="#land"]'); await expect(page.locator('#view')).toContainText('Seoul: 캠퍼스(Seowon) +4'); expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+});
+test('추천이 이상하면 그때 상황을 적어 두고 복사한다. 밖으로는 안 보낸다', async ({ page }) => {
+  await overlay(page); await page.evaluate(() => { window.copied = []; Object.defineProperty(navigator, 'clipboard', { value: { writeText: t => { window.copied.push(t); return Promise.resolve(); } } }); });
+  const out = []; page.on('request', r => out.push(r.url())); await expect(page.locator('#odd')).toBeHidden();
+  const send = async t => page.evaluate(s => window.sendLand(s), await see({ ...LAND, turn: t, me: { units: [SETTLER] } })); await send(3);
+  await page.click('[data-act=odd]'); await page.fill('#oddsay', '거기는 <b>산</b>이에요'); await send(4); await expect(page.locator('#oddsay')).toHaveValue('거기는 <b>산</b>이에요'); // 적는 중에 턴이 넘어가도 안 지워져요
+  await page.click('[data-act=oddcopy]'); await expect(page.locator('#odd')).toContainText('복사했어요'); const text = await page.evaluate(() => window.copied[0]), data = JSON.parse(text.split('\n')[1]);
+  expect(text).toContain('[운명6 이상해요] 3턴. 거기는 <b>산</b>이에요'); expect(data).toMatchObject({ version: expect.any(String), turn: 3, civ: 'GRAN_COLOMBIA' }); expect(data.tips[0][1]).toContain('개척자'); expect(Object.keys(data.tiles).length).toBeGreaterThan(20); expect(data.link.plots).toBeUndefined();
+  await page.click('[data-act=oddclose]'); await expect(page.locator('#odd')).toHaveText('추천이 이상해요'); for (let i = 0; i < 6; i++) { await page.click('[data-act=odd]'); await page.click('[data-act=oddclose]'); }
+  await page.click('nav a[href="#notes"]'); await expect(page.locator('#view')).toContainText('이상했던 추천 5개'); await page.click('[data-act=oddall]'); await expect(page.locator('#msg')).toContainText('복사했어요'); await page.click('[data-act=oddclear]'); await expect(page.locator('#view')).not.toContainText('이상했던 추천'); expect(out).toEqual([]);
+});
 test('모드 없이도 길을 보고 직접 체크할 수 있다', async ({ page }) => {
   await page.goto(AT.prod + '#victory'); await page.click('[data-goal=sci]'); await page.click('nav a[href="#guide"]');
   const way = page.locator('.way'); await expect(way.locator('h2')).toContainText('과학 승리까지 가는 길'); await expect(way.locator('details[open]')).toHaveCount(1); await expect(way.locator('details[open]')).toContainText('도시를 5개까지');

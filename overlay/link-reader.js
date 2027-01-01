@@ -7,7 +7,7 @@ const { StringDecoder } = require('node:string_decoder');
 const TAG = 'OMT|1|';
 const fresh = on => ({
   on, turn: 0, civ: '', speed: '', diff: '', rules: '', lang: '', w: 0, h: 0, north: 1, odd: 1, gold: null, goldPer: null,
-  mp: false, vic: null, last: 0, first: 1, era: '', calm: false, modes: [], needs: {}, detail: [], ways: { T: {}, C: {} }, win: {}, yields: null, over: null, units: [], cities: [], others: [], rec: [], techs: [], tech: '', civics: [], civic: '', plots: {}, errors: [],
+  mp: false, vic: null, last: 0, first: 1, era: '', calm: false, modes: [], needs: {}, detail: [], spots: [], ways: { T: {}, C: {} }, win: {}, yields: null, over: null, units: [], cities: [], others: [], rec: [], techs: [], tech: '', civics: [], civic: '', plots: {}, errors: [],
 });
 const num = t => { const n = parseFloat(t); return Number.isFinite(n) ? n : 0; };
 const items = lines => lines.join(';').split(';').filter(Boolean).map(x => x.split(','));
@@ -38,6 +38,10 @@ const READ = {
   D(s, lines) {
     const two = t => (t || '').split(' ').filter(Boolean).map(x => x.split(':'));
     s.detail = items(lines).map(([x, y, has, can]) => ({ x: num(x), y: num(y), has: two(has), can: Object.fromEntries(two(can).map(([a, b]) => [a, b || ''])) }));
+  },
+  // 도시마다 특수지구를 놓을 수 있는 칸과, 게임이 그 칸에 보여 주는 보너스
+  A(s, lines) {
+    s.spots = items(lines).map(([x, y, what, at]) => { const [base, own = ''] = (what || '').split(':'), n = (at || '').split(' ').map(num); return { x: num(x), y: num(y), base, own, at: Array.from({ length: Math.floor(n.length / 3) }, (_, i) => n.slice(i * 3, i * 3 + 3)) }; }).filter(p => p.base);
   },
   W(s, lines) { s.ways = { T: {}, C: {} }; for (const [k, goal, next] of items(lines)) if (s.ways[k]) s.ways[k][goal] = next; },
   V(s, lines) {
@@ -82,7 +86,7 @@ function reader() {
       if (!box) return false;
       if (kind !== 'E') { if (READ[kind]) (box.kinds[kind] ||= []).push(text); return false; }
       s ||= fresh(true); s.turn = box.turn;
-      for (const k of 'GMNUCDVYFRTIKJWPLXZ') if (box.kinds[k]) READ[k](s, box.kinds[k]); // 땅(P)을 먼저 읽고 색(L)을 칠해요
+      for (const k of 'GMNUCDAVYFRTIKJWPLXZ') if (box.kinds[k]) READ[k](s, box.kinds[k]); // 땅(P)을 먼저 읽고 색(L)을 칠해요
       box = null; return true;
     },
   };
