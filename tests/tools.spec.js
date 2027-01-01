@@ -120,3 +120,41 @@ test('윈도우와 맥, 스팀판과 에픽판의 기록 폴더를 다 찾아본
   const at = logDirs({ LOCALAPPDATA: 'L' }, 'H').map(f => f.split(path.sep).join('/'));
   for (const d of ["L/Firaxis Games/Sid Meier's Civilization VI/Logs", "L/Firaxis Games/Sid Meier's Civilization VI (Epic)/Logs", "H/Documents/My Games/Sid Meier's Civilization VI/Logs", "H/Library/Application Support/Sid Meier's Civilization VI/Firaxis Games/Sid Meier's Civilization VI/Logs"]) expect(at).toContain(d);
 });
+
+// ── 설치 파일과 자동 업데이트 ──
+const { EventEmitter } = require('node:events');
+const { updater, after } = require('../overlay/updater.js');
+function fakeUpdater(o = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'omt-')), a = new EventEmitter(), log = [], it = { free: false, looks: 0, note: path.join(dir, 'after.json'), log, a };
+  a.checkForUpdates = () => { it.looks++; return Promise.resolve(); }; a.quitAndInstall = (...x) => log.push(['install', ...x]);
+  it.u = updater(() => a, { packaged: true, platform: 'win32', app: '0.6.0', note: it.note, later: f => { it.again = f; }, tell: x => log.push(x.state), free: () => it.free, leave: on => log.push('leave ' + on), ...o }); return it;
+}
+test('새 버전은 조용히 받고, 게임을 하는 동안에는 안 바꾼다', () => {
+  const t = fakeUpdater(); expect(t.looks).toBe(1); t.a.emit('update-available', { version: '0.7.0' }); t.a.emit('update-downloaded', { version: '0.7.0' });
+  expect(t.log).toEqual(['down', 'ready']); t.u.idle(); expect(t.log).toHaveLength(2); t.again(); expect(t.looks).toBe(1); // 받아 둔 게 있으면 또 안 봐요
+  t.free = true; t.u.idle(); t.u.idle(); expect(t.log.slice(2)).toEqual(['leave true', ['install', true, true]]); // 한 번만
+  expect(after(t.note, '0.7.0')).toMatchObject({ show: false }); expect(after(t.note, '0.7.0')).toBe(null);
+});
+test('지금 바꾸기를 누르면 바꾸고 다시 보여 준다. 실패하면 쓰던 버전 그대로다', () => {
+  const t = fakeUpdater(); t.u.install(true); expect(t.log).toEqual([]); // 받은 게 없으면 아무 일도 없어요
+  t.a.emit('error', new Error('인터넷 없음')); expect(t.u.now().state).toBe('fail'); t.again(); expect(t.looks).toBe(2);
+  t.a.emit('update-downloaded', { version: '0.7.0' }); t.u.install(true); expect(t.log.at(-1)).toEqual(['install', true, true]);
+  t.a.emit('error', new Error('설치 실패')); expect(t.log.slice(-2)).toEqual(['leave false', 'fail']); expect(after(t.note, '0.6.0')).toBe(null); // 버전이 그대로면 평소처럼 창을 띄워요
+  fs.writeFileSync(t.note, JSON.stringify({ show: false, from: '0.6.0', at: Date.now() - 3600e3 })); expect(after(t.note, '0.7.0')).toBe(null);
+});
+test('개발용으로 켰거나 맥이면 새 버전을 안 찾는다', () => {
+  for (const [o, state] of [[{ packaged: false }, 'off'], [{ platform: 'darwin' }, 'manual']]) { const t = fakeUpdater(o); expect(t.looks).toBe(0); expect(t.u.now().state).toBe(state); }
+});
+test('테스트용과 운영용 프로그램은 이름, 설치 자리, 새 버전 받는 곳이 모두 다르다', () => {
+  const load = target => { const was = process.env.TARGET; process.env.TARGET = target; delete require.cache[require.resolve('../overlay/builder.cjs')]; const c = require('../overlay/builder.cjs'); if (was === undefined) delete process.env.TARGET; else process.env.TARGET = was; return c; }, a = load('test'), b = load('prod');
+  for (const f of [c => c.appId, c => c.productName, c => c.extraMetadata.name, c => c.publish.url, c => c.nsis.shortcutName, c => c.nsis.artifactName]) expect(f(a)).not.toBe(f(b));
+  expect(b.publish.url).toMatch(/\/app-prod$/); expect(a.publish.url).toMatch(/\/app-test$/);
+  // 지울 때 시작 목록에서 빼는 이름이 프로그램이 쓰는 이름과 같아야 해요
+  const nsh = fs.readFileSync('overlay/installer.nsh', 'utf8'); expect(nsh).toContain(`"${b.productName}"`); for (const c of [a, b]) expect(nsh).toContain(`"${c.extraMetadata.name}-updater"`); for (const e of ['prod', 'test']) expect(nsh).toContain(`"one-more-turn-${e}"`); expect(fs.readFileSync('overlay/auto-start.js', 'utf8')).toContain('one-more-turn-');
+});
+test('설치 파일은 그 서버 확인이 끝난 다음에만 만든다', () => {
+  const flow = f => fs.readFileSync(`.github/workflows/${f}.yml`, 'utf8');
+  for (const [f, t] of [['2-test', 'test'], ['3-prod', 'prod']]) expect(flow(f).replace(/\r/g, '')).toMatch(new RegExp(`needs: ${t}\\n[\\s\\S]*_app\\.yml\\n    with: \\{ target: ${t} \\}`));
+  expect(flow('1-dev')).not.toContain('_app.yml'); const app = flow('_app'); expect(app.indexOf('-setup.exe')).toBeGreaterThan(0); expect(app.indexOf('-setup.exe --clobber')).toBeLessThan(app.indexOf('latest.yml --clobber'));
+  expect(flow('3-prod')).toMatch(/on:\s+workflow_dispatch/); // 운영은 사람이 누를 때만
+});

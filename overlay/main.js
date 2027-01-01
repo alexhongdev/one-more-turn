@@ -11,6 +11,7 @@ const { gate } = require('./game-on.js');
 const mod = require('./mod-folder.js');
 const { autoStart, WAIT } = require('./auto-start.js');
 const { tray } = require('./tray.js');
+const { updater, after } = require('./updater.js');
 
 const web = [path.join(__dirname, '..', 'overlay-web'), path.join(__dirname, '..', 'web')].find(d => fs.existsSync(path.join(d, 'index.html')));
 const MAC = process.platform === 'darwin';
@@ -54,7 +55,7 @@ function open() {
   } catch { /* 처음 켰을 때 */ }
   win = new BrowserWindow({
     ...b, minWidth: 320, minHeight: 90, frame: false, transparent: true, hasShadow: false, maximizable: false, fullscreenable: false,
-    ...(MAC ? { type: 'panel' } : {}), alwaysOnTop: true, show: false, title: '한 턴 더',
+    ...(MAC ? { type: 'panel' } : {}), alwaysOnTop: true, show: false, title: '운명6', icon: path.join(__dirname, 'icon.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
   win.setAlwaysOnTop(true, 'screen-saver');
@@ -78,7 +79,8 @@ function keys(on) {
 const quit = () => { leaving = true; app.quit(); };
 const face = () => { const want = auto.on || quiet; if (want && !icon) icon = tray(wake, quit); if (!want && icon) { icon.destroy(); icon = null; } };
 function wake() { quiet = false; if (win) win.showInactive(); else open(); keys(true); face(); } // 창 띄우기
-function rest() { quiet = true; grab = null; keys(false); if (win) { keepBounds(); win.destroy(); win = null; } face(); } // 창을 닫고 게임 기다리기
+let fresh = null; // 새 버전을 챙기는 것 (updater.js)
+function rest() { quiet = true; grab = null; keys(false); if (win) { keepBounds(); win.destroy(); win = null; } face(); fresh?.idle(); } // 창을 닫고 게임 기다리기
 
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
@@ -97,9 +99,11 @@ else {
     const send = (name, x) => { if (win && !win.isDestroyed()) win.webContents.send(name, x); };
     const door = gate(send, undefined, (on, was) => {
       if (!on) renew();
+      if (fresh) send('update', news());
       if (auto.on && on) wake(); else if (auto.on && was) rest(); // 게임을 켜면 나오고, 끄면 들어가요. 손으로 켜 둔 창은 그대로 둬요
     });
-    if (process.argv.includes(WAIT) || MAC && app.getLoginItemSettings().wasOpenedAtLogin) rest(); else wake();
+    const note = path.join(app.getPath('userData'), 'after-update.json'), updated = after(note, app.getVersion());
+    if (updated ? !updated.show : process.argv.includes(WAIT) || MAC && app.getLoginItemSettings().wasOpenedAtLogin) rest(); else wake();
     ipcMain.on('ready', door.again);
     ipcMain.handle('mod', (e, act) => {
       if (never) return 'never';
@@ -108,6 +112,12 @@ else {
       return mod.state(at);
     });
     ipcMain.handle('auto', (e, act) => { const s = act === 'on' || act === 'off' ? auto.set(act === 'on') : auto.state(); face(); return s; });
+    const news = () => ({ ...fresh.now(), game: door.on === true });
+    fresh = updater(() => require('electron-updater').autoUpdater, {
+      packaged: app.isPackaged && !process.env.OMT_DATA, platform: process.platform, app: app.getVersion(), note,
+      tell: () => send('update', news()), free: () => quiet && door.on === false, leave: on => { leaving = on; }, // 게임을 하는 동안에는 절대 안 바꿔요
+    });
+    ipcMain.handle('update', (e, act) => { if (act === 'install' && door.on !== true) fresh.install(true); return news(); });
     ipcMain.on('close', () => auto.on ? rest() : quit());
     ipcMain.on('drag', (e, what) => drag(what));
     ipcMain.on('fold', (e, on, size = 1) => { if (!win) return; const [w, h] = win.getSize(); if (on && !folded) tall = h; folded = on; win.setSize(w, on ? Math.round(92 * size) : tall); if (!on) putInside(); });

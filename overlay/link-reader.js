@@ -7,7 +7,7 @@ const { StringDecoder } = require('node:string_decoder');
 const TAG = 'OMT|1|';
 const fresh = on => ({
   on, turn: 0, civ: '', speed: '', diff: '', rules: '', lang: '', w: 0, h: 0, north: 1, odd: 1, gold: null, goldPer: null,
-  mp: false, vic: null, last: 0, first: 1, era: '', calm: false, modes: [], needs: {}, units: [], cities: [], others: [], rec: [], techs: [], tech: '', civics: [], civic: '', plots: {}, errors: [],
+  mp: false, vic: null, last: 0, first: 1, era: '', calm: false, modes: [], needs: {}, detail: [], ways: { T: {}, C: {} }, win: {}, yields: null, over: null, units: [], cities: [], others: [], rec: [], techs: [], tech: '', civics: [], civic: '', plots: {}, errors: [],
 });
 const num = t => { const n = parseFloat(t); return Number.isFinite(n) ? n : 0; };
 const items = lines => lines.join(';').split(';').filter(Boolean).map(x => x.split(','));
@@ -34,6 +34,18 @@ const READ = {
     const n = Object.fromEntries(lines.join(';').split(';').map(x => x.split('='))), [score, dark, golden, left] = (n.era || '').split(' ').map(num);
     s.needs = { trade: num(n.trade), envoy: num(n.envoy), gov: n.gov || '', god: n.god === '1', era: n.era ? { score, dark, golden, left } : null };
   },
+  // 도시마다 가진 것과 지금 시작할 수 있는 것. CAMPUS:SEOWON 은 캠퍼스 대신 짓는 그 문명만의 것이에요
+  D(s, lines) {
+    const two = t => (t || '').split(' ').filter(Boolean).map(x => x.split(':'));
+    s.detail = items(lines).map(([x, y, has, can]) => ({ x: num(x), y: num(y), has: two(has), can: Object.fromEntries(two(can).map(([a, b]) => [a, b || ''])) }));
+  },
+  W(s, lines) { s.ways = { T: {}, C: {} }; for (const [k, goal, next] of items(lines)) if (s.ways[k]) s.ways[k][goal] = next; },
+  V(s, lines) {
+    const n = Object.fromEntries(lines.join(';').split(';').map(x => x.split('='))), [light, lightNeed, lightPer] = (n.light || '').split(' ').map(num), [tour, tourNeed] = (n.tour || '').split(' ').map(num);
+    s.win = { done: Object.fromEntries((n.done || '').split(' ').filter(Boolean).map(x => x.split(':')).map(([k, c]) => [k, num(c)])), light: light || 0, lightNeed: lightNeed || 50, lightPer: lightPer || 0, dip: num(n.dip), tour: tour || 0, tourNeed: tourNeed || 0, caps: num(n.caps), faith: n.faith === '1', follow: num(n.follow) };
+  },
+  Y(s, lines) { const [sci, cul, fai] = lines[0].split(',').map(num); s.yields = { sci, cul, fai }; },
+  Z(s, lines) { const [how, what] = lines[0].split(','); s.over = { won: how === 'win', what: what || '' }; },
   U(s, lines) { s.units = items(lines).map(([type, x, y, left, max, founds, charges]) => ({ type, x: num(x), y: num(y), left: num(left), max: num(max), founds: founds === '1', charges: num(charges) })); },
   C(s, lines) { s.cities = items(lines).map(([key, name, x, y, pop, housing, amenity, capital, making, turns]) => ({ key, name, x: num(x), y: num(y), pop: num(pop), housing: num(housing), amenity: num(amenity), capital: capital === '1', making: making || '', turns: num(turns) })); },
   F(s, lines) { s.others = items(lines).map(([x, y, major]) => [num(x), num(y), num(major)]); },
@@ -70,7 +82,7 @@ function reader() {
       if (!box) return false;
       if (kind !== 'E') { if (READ[kind]) (box.kinds[kind] ||= []).push(text); return false; }
       s ||= fresh(true); s.turn = box.turn;
-      for (const k of 'GMNUCFRTIKJPLX') if (box.kinds[k]) READ[k](s, box.kinds[k]); // 땅(P)을 먼저 읽고 색(L)을 칠해요
+      for (const k of 'GMNUCDVYFRTIKJWPLXZ') if (box.kinds[k]) READ[k](s, box.kinds[k]); // 땅(P)을 먼저 읽고 색(L)을 칠해요
       box = null; return true;
     },
   };

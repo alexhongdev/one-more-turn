@@ -358,3 +358,81 @@ test('프로그램 설정: 같이 켜기, 글자 크기, 창 비침', async ({ p
   await page.setViewportSize({ width: 277, height: 520 }); for (const t of ['first', 'guide', 'land', 'victory', 'cards', 'notes', 'setup']) { await page.goto(AT.prod + '#' + t); expect(await page.evaluate(() => document.documentElement.scrollWidth), t).toBeLessThanOrEqual(277); }
 });
 test('웹사이트에는 프로그램 설정이 안 나온다', async ({ page }) => { await page.goto(AT.prod + '#setup'); await expect(page.locator('#view h2').first()).toHaveText('판 설정'); await expect(page.locator('#with-game')).toHaveCount(0); });
+
+// ── 승리까지 가는 길, 돌아보기 (10번째 패치) ──
+test('승리까지 가는 길에 빠진 글이 없고, 게임 모드가 읽어 주는 것만 쓴다', async ({ page }) => {
+  await page.goto(AT.prod); const lua = require('node:fs').readFileSync('mod/one-more-turn-link/UI/OneMoreTurnLink.lua', 'utf8');
+  const names = k => new RegExp(`local ${k} = \\{([^}]*)\\}`).exec(lua)[1].match(/\w+/g), read = Object.fromEntries(['DISTRICTS', 'BUILDINGS', 'PROJECTS', 'WAY_TECHS', 'WAY_CIVICS'].map(k => [k, names(k)]));
+  const bad = await page.evaluate(read => {
+    const b = [], things = [...read.DISTRICTS, ...read.BUILDINGS, ...read.PROJECTS];
+    for (const k in VICTORY) for (const ed of ['gs', 'rf', 'base']) {
+      const r = roadOf(k, null, ed); if (r.list.length < (k === 'dip' && ed !== 'gs' ? 0 : 7)) b.push(`짧음 ${k} ${ed}`);
+      if (new Set(r.list.map(x => x.id)).size !== r.list.length) b.push(`이름 겹침 ${k} ${ed}`);
+    }
+    for (const k in ROAD) for (const x of ROAD[k]) {
+      if (!x.t || !x.how || !x.why || !(x.by > 0)) b.push(`빠짐 ${k} ${x.id}`);
+      for (const w of x.want || []) if (!things.includes(w) || !THINGS[w]) b.push(`모르는 것 ${w}`);
+      for (const t of [].concat(x.tech || [])) if (!read.WAY_TECHS.includes(t) || !TECHS[t]) b.push(`모르는 기술 ${t}`);
+      for (const c of [].concat(x.civic || [])) if (!read.WAY_CIVICS.includes(c) || !CIVICS[c]) b.push(`모르는 제도 ${c}`);
+    }
+    for (const w of things) if (!THINGS[w]) b.push(`한글 이름 없음 ${w}`);
+    return b;
+  }, read);
+  expect(bad).toEqual([]);
+});
+test('모드 없이도 길을 보고 직접 체크할 수 있다', async ({ page }) => {
+  await page.goto(AT.prod + '#victory'); await page.click('[data-goal=sci]'); await page.click('nav a[href="#guide"]');
+  const way = page.locator('.way'); await expect(way.locator('h2')).toContainText('과학 승리까지 가는 길'); await expect(way.locator('details[open]')).toHaveCount(1); await expect(way.locator('details[open]')).toContainText('도시를 5개까지');
+  await way.locator('#road-sci-city').check(); await expect(way.locator('.ok')).toHaveCount(1); await expect(way.locator('details[open] summary')).toContainText('캠퍼스'); // 다음 단계가 저절로 펴져요
+  await page.reload(); await expect(way.locator('.ok')).toHaveCount(1); await expect(way).toContainText('마지막 턴까지');
+});
+const SPACE = { ...HOME, pop: 12, housing: 20, making: undefined, has: ['DISTRICT_CAMPUS', 'DISTRICT_SPACEPORT', 'BUILDING_MONUMENT', 'BUILDING_LIBRARY', 'BUILDING_UNIVERSITY'], can: ['PROJECT_LAUNCH_EARTH_SATELLITE'] };
+test('승리까지 가는 길에서 지금 할 일을 도시와 연구로 알려 준다', async ({ page }) => {
+  await overlay(page); const live = page.locator('#live'), send = async w => page.evaluate(s => window.sendLand(s), await see({ ...LAND, civ: 'KOREA', turn: 90, ...w }));
+  // 게임이 지을 수 있다고 한 것 중에서, 그 문명만의 이름으로
+  const seoul = { ...HOME, making: undefined, name: 'Seoul', has: ['BUILDING_MONUMENT'], can: ['DISTRICT_SEOWON'] };
+  await send({ me: { cities: [seoul, TWO[1]], paths: { TECH_WRITING: ['TECH_WRITING'], TECH_EDUCATION: ['TECH_WRITING', 'TECH_EDUCATION'] }, techs: ['TECH_MINING', 'TECH_POTTERY', 'TECH_IRRIGATION', 'TECH_ANIMAL_HUSBANDRY'] } });
+  await expect(live).toContainText('Seoul에서 캠퍼스(Seowon)를 만들어요'); await expect(live).toContainText('과학 승리로 가는 길');
+  // 이미 지은 건 저장한 판을 불러와도 알아요
+  await send({ turn: 200, me: { cities: [SPACE, { ...SPACE, ...TWO[1], has: SPACE.has }], tech: 'TECH_MINING' } });
+  await expect(live).toContainText('A에서 인공위성 발사(Launch Earth Satellite)를 만들어요');
+  await page.click('nav a[href="#guide"]'); await expect(page.locator('.way .ok')).not.toHaveCount(0); await expect(page.locator('#w-campus')).toHaveClass('ok'); await expect(page.locator('#w-uni')).toHaveClass('ok');
+  // 두 도시가 같은 우주 계획을 같이 만들게 하지 않아요
+  await send({ turn: 201, me: { cities: [SPACE, { ...TWO[1], making: 'UNIT_SCOUT' }], tech: 'TECH_MINING', stats: { light: 12, per: 3 } } }); await expect(page.locator('.way .prog')).toBeVisible(); await expect(page.locator('.way .prog')).toContainText('12/50광년');
+  expect(await page.evaluate(() => cityPick({ can: { LAUNCH_EARTH_SATELLITE: '' }, pop: 9 }, { list: [{ want: ['LAUNCH_EARTH_SATELLITE'] }] }, { towns: [], making: [{ item: 'PROJECT_LAUNCH_EARTH_SATELLITE' }] }))).toBe('');
+});
+const GAME0 = { civ: 'ROME', pop: 4, popTurns: 1, improved: 1, techs: 5, civics: 3, gold: 90, goldPer: 8, making: [], built: {} };
+test('판이 끝나면 잘한 점과 고칠 점을 바로 보여 주고, 시작 화면으로 나가도 남는다', async ({ page }) => {
+  await overlay(page);
+  for (const t of [1, 2, 3, 5, 8, 12, 16, 20, 25, 30]) await page.evaluate(s => window.sendLand(s), await see({ ...LAND, turn: t, civ: 'KOREA', me: { cities: [HOME], tech: 'TECH_MINING', needs: { envoys: 1 } } }));
+  await expect(page.locator('a[href="#recap"]')).toHaveCount(0); // 하는 중에는 안 보여요
+  const last = await see({ ...LAND, turn: 31, civ: 'KOREA', me: { cities: [HOME], tech: 'TECH_MINING' } });
+  await page.evaluate(s => window.sendLand({ ...s, over: { won: false, what: 'CULTURE' } }), last);
+  const view = page.locator('#view'); await expect(view.locator('h2')).toHaveText('한국: 다른 문명이 문화 승리로 먼저 이겼어요'); await expect(view).toContainText('개척자(Settler)를 더 일찍'); await expect(view).toContainText('사절(Envoy)을 받으면'); await expect(view.locator('.tale tbody tr')).toHaveCount(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  await page.evaluate(() => window.sendLand(null)); await page.click('nav a[href="#first"]'); await expect(page.locator('a[href="#recap"]')).toHaveText('한국 판 돌아보기'); await page.click('a[href="#recap"]'); await expect(view.locator('h2')).toContainText('문화 승리로');
+});
+test('돌아보기는 아는 것만 말한다', async ({ page }) => {
+  await page.goto(AT.prod);
+  const r = await page.evaluate(base => {
+    const run = (turns, f = () => ({}), from = 1) => turns.reduce((s, t) => follow(s, { ...base, turn: t, cities: 1, ...f(t) }, 1, from), null), to = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i), says = s => { const x = recap(s); return [x.good.map(a => a[0]), x.fix.map(a => a[0])]; };
+    const good = run(to(1, 110), t => ({ cities: Math.min(6, 1 + Math.floor(t / 15)), improved: 20, built: t > 50 ? { DISTRICT_CAMPUS: 1, BUILDING_LIBRARY: 1 } : {} }));
+    const mid = run(to(90, 105), () => ({ cities: 6, improved: 20, built: { DISTRICT_CAMPUS: 2, BUILDING_LIBRARY: 2 } })); // 90턴부터 보기 시작했어요
+    const back = follow(run(to(1, 60)), { ...base, turn: 55, cities: 2 }, 1), next = follow(run(to(1, 60)), { ...base, turn: 1, cities: 0 }, 1), jump = follow(run(to(1, 20)), { ...base, turn: 80, cities: 2 }, 1);
+    return { good: says(good), bad: says(run(to(1, 110), () => ({ needs: { trade: 1 } }))), mid: says(mid), midTurns: recap(mid).turns, midRows: recap(mid).table.map(x => x.row[0]), back: back.rows.length, next: next.rows.length, jump: jump.rows.length, held: run(to(1, 20), () => ({ cities: 2, needs: { trade: 1 } })).lost.trade };
+  }, GAME0);
+  expect(r).toEqual({
+    good: [['도시를 제때 늘렸어요', '캠퍼스를 일찍 지었어요', '교역로를 잘 썼어요'], []], bad: [[], ['개척자를 더 일찍, 더 많이 뽑아요', '첫 캠퍼스를 더 일찍 지어요', '건설자를 더 뽑아요']],
+    mid: [['도시를 제때 늘렸어요', '교역로를 잘 썼어요', '땅을 잘 개발했어요'], []], midTurns: 16, midRows: [100], back: 55, next: 1, jump: 1, held: 19,
+  });
+});
+test('새 버전을 받아 두면 알려 주고, 게임 중에는 바꾸기 단추가 없다', async ({ page }) => {
+  await overlay(page); await page.addInitScript(() => { window.overlay.onUpdate = f => { window.sendUp = f; }; window.overlay.update = a => { (window.ups ||= []).push(a); return Promise.resolve({ state: 'latest', version: '' }); }; }); await page.reload();
+  const box = page.locator('#linkbox'), up = x => page.evaluate(v => window.sendUp(v), x);
+  await expect(box).not.toContainText('새 버전'); await up({ state: 'ready', version: '0.7.0', game: true }); await expect(box).not.toContainText('새 버전');
+  await up({ state: 'ready', version: '0.7.0', game: false }); await expect(box).toContainText('새 버전이 준비됐어요'); await box.locator('[data-act=update]').click(); expect(await page.evaluate(() => window.ups.at(-1))).toBe('install');
+  await page.click('[data-win=setup]'); await expect(page.locator('#up')).toContainText('0.7.0');
+});
+test('이름이 어디서나 운명6이다', async ({ page }) => {
+  for (const at of Object.values(AT)) { await page.goto(at); await expect(page.locator('h1')).toHaveText('운명6'); await expect(page).toHaveTitle(/운명6/); expect(await page.content()).not.toMatch(/한 턴 더/); }
+});

@@ -36,11 +36,14 @@ GameInfo = {
 	Improvements = named("ImprovementType", WORLD.names.improvements),
 	Resources = info("ResourceType", WORLD.names.resources),
 	Units = info("UnitType", WORLD.names.units),
-	Buildings = named("BuildingType", { "BUILDING_MONUMENT" }),
-	Districts = named("DistrictType", { "DISTRICT_CITY_CENTER", "DISTRICT_CAMPUS", "DISTRICT_GOVERNMENT", "DISTRICT_CANAL" }),
-	Projects = named("ProjectType", { "PROJECT_TEST" }),
+	Buildings = named("BuildingType", { "BUILDING_MONUMENT", "BUILDING_LIBRARY", "BUILDING_PALACE", "BUILDING_MADRASA", "BUILDING_UNIVERSITY" }),
+	Districts = named("DistrictType", { "DISTRICT_CITY_CENTER", "DISTRICT_CAMPUS", "DISTRICT_GOVERNMENT", "DISTRICT_CANAL", "DISTRICT_SEOWON", "DISTRICT_SPACEPORT" }),
+	Projects = named("ProjectType", { "PROJECT_TEST", "PROJECT_LAUNCH_EARTH_SATELLITE", "PROJECT_ORBITAL_LASER" }),
+	DistrictReplaces = info("CivUniqueDistrictType", { { CivUniqueDistrictType = "DISTRICT_SEOWON", ReplacesDistrictType = "DISTRICT_CAMPUS" } }),
+	BuildingReplaces = info("CivUniqueBuildingType", { { CivUniqueBuildingType = "BUILDING_MADRASA", ReplacesBuildingType = "BUILDING_UNIVERSITY" } }),
+	Victories = named("VictoryType", { "VICTORY_TECHNOLOGY", "VICTORY_CULTURE", "VICTORY_CONQUEST" }),
 	Technologies = named("TechnologyType", WORLD.names.techs),
-	Civics = named("CivicType", { "CIVIC_CODE_OF_LAWS", "CIVIC_CRAFTSMANSHIP" }),
+	Civics = named("CivicType", { "CIVIC_CODE_OF_LAWS", "CIVIC_CRAFTSMANSHIP", "CIVIC_FOREIGN_TRADE", "CIVIC_COLD_WAR" }),
 	GameSpeeds = named("GameSpeedType", { "GAMESPEED_MARATHON", "GAMESPEED_STANDARD", "GAMESPEED_ONLINE" }),
 	Eras = named("EraType", { "ERA_ANCIENT", "ERA_CLASSICAL", "ERA_MEDIEVAL", "ERA_RENAISSANCE" }),
 	Difficulties = named("DifficultyType", { "DIFFICULTY_SETTLER", "DIFFICULTY_CHIEFTAIN", "DIFFICULTY_PRINCE" }),
@@ -48,6 +51,12 @@ GameInfo = {
 for name in pairs({ UnitType = 1 }) do
 	for i, row in ipairs(WORLD.names.units) do row.Hash = 2000000 + i end
 end
+-- Hashes must not repeat between tables: a build queue takes any of them.
+local base = 3000000
+for _, name in ipairs({ "Buildings", "Districts", "Projects" }) do
+	for row in GameInfo[name]() do base = base + 1 row.Hash = base end
+end
+local function within(list, name) for _, n in ipairs(list or {}) do if n == name then return true end end return false end
 local function indexOf(tableName, name)
 	local row = GameInfo[tableName][name]
 	return row and row.Index or -1
@@ -145,7 +154,19 @@ local function cityOf(c, mine)
 	city.GetBuildQueue = function() return {
 		GetCurrentProductionTypeHash = function() return c.making and GameInfo.Units[c.making].Hash or 0 end,
 		GetTurnsLeft = function() return c.turns or -1 end,
+		-- Like the real one: the first answer is "may it be listed", the second "can it start right now".
+		CanProduce = function(_, hash, listed, now)
+			for _, kind in ipairs({ { "Buildings", "BuildingType" }, { "Districts", "DistrictType" }, { "Projects", "ProjectType" } }) do
+				local row = GameInfo[kind[1]][hash]
+				if row ~= nil and row.Hash == hash then return within(c.can, row[kind[2]]) or (not now and within(c.later, row[kind[2]])) end
+			end
+			return false
+		end,
 	} end
+	city.GetDistricts = function() return { HasDistrict = function(_, i) return within(c.has, GameInfo.Districts[i].DistrictType) end } end
+	city.GetBuildings = function() return { HasBuilding = function(_, i) return within(c.has, GameInfo.Buildings[i].BuildingType) end } end
+	city.IsOriginalCapital = function() return c.capital == true or c.taken ~= nil end
+	city.GetOriginalOwner = function() return c.taken or 0 end
 	return city
 end
 local function playerOf(data, mine)
@@ -158,6 +179,8 @@ local function playerOf(data, mine)
 		GetCities = function() return members(cities) end,
 	}
 	if not mine then
+		-- World Rankings shows everyone's domestic tourists. Nothing else of theirs may be read.
+		player.GetCulture = function() return setmetatable({ GetStaycationers = function() return data.home or 0 end }, { __index = function(_, k) CHEATS[#CHEATS + 1] = "other culture " .. k end }) end
 		return setmetatable(player, { __index = function(_, k) CHEATS[#CHEATS + 1] = "other player " .. k end })
 	end
 	player.GetUnits = function() return members(units) end
@@ -165,7 +188,7 @@ local function playerOf(data, mine)
 	player.GetTrade = function() return { GetOutgoingRouteCapacity = function() return (need.routes or { 0, 0 })[1] end, GetNumOutgoingRoutes = function() return (need.routes or { 0, 0 })[2] end } end
 	player.GetInfluence = function() return { GetTokensToGive = function() return need.envoys or 0 end, CanGiveInfluence = function() return need.nobody ~= true end } end
 	player.GetGovernors = function() return { CanAppoint = function() return need.governor == "appoint" end, CanPromote = function() return need.governor ~= nil end } end
-	player.GetReligion = function() return { GetPantheon = function() return need.pantheon or -1 end, CanCreatePantheon = function() return need.faith == true end } end
+	player.GetReligion = function() return { GetPantheon = function() return need.pantheon or -1 end, CanCreatePantheon = function() return need.faith == true end, GetReligionTypeCreated = function() return data.religion or -1 end, GetFaithYield = function() return (data.yields or { 0, 0, 0 })[3] end } end
 	player.GetTreasury = function() return { GetGoldBalance = function() return data.gold end, GetGoldYield = function() return data.goldPer end, GetTotalMaintenance = function() return 0 end } end
 	player.GetGrandStrategicAI = function() return { GetSettlementRecommendations = function(_, count)
 		if type(count) ~= "number" then error("how many recommendations?") end -- the real game's own screen always says how many
@@ -174,13 +197,34 @@ local function playerOf(data, mine)
 		return out
 	end } end
 	local function knows(list, name) for _, n in ipairs(list) do if n == name then return true end end return false end
+	local function path(rows, key, hash)
+		local out = {}
+		for i, name in ipairs((data.paths or {})[GameInfo[rows][hash][key]] or {}) do out[i] = GameInfo[rows][name].Index end
+		return out
+	end
 	player.GetTechs = function() return {
 		HasTech = function(_, i) return knows(data.techs, GameInfo.Technologies[i].TechnologyType) end,
+		IsTechRevealed = function(_, i) return not knows(data.unseen or {}, GameInfo.Technologies[i].TechnologyType) end,
+		CanResearch = function(_, i) return not knows(data.blocked or {}, GameInfo.Technologies[i].TechnologyType) end,
+		GetResearchPath = function(_, hash) return path("Technologies", "TechnologyType", hash) end,
+		GetScienceYield = function() return (data.yields or { 0, 0, 0 })[1] end,
 		GetResearchingTech = function() return data.tech and indexOf("Technologies", data.tech) or -1 end,
 	} end
 	player.GetCulture = function() return {
 		HasCivic = function(_, i) return knows(data.civics, GameInfo.Civics[i].CivicType) end,
-		GetProgressingCivic = function() return 1 end,
+		IsCivicRevealed = function(_, i) return not knows(data.unseen or {}, GameInfo.Civics[i].CivicType) end,
+		CanProgress = function(_, i) return not knows(data.blocked or {}, GameInfo.Civics[i].CivicType) end,
+		GetCivicPath = function(_, hash) return path("Civics", "CivicType", hash) end,
+		GetCultureYield = function() return (data.yields or { 0, 0, 0 })[2] end,
+		GetTouristsTo = function() return data.tourists or 0 end,
+		GetProgressingCivic = function() return data.noCivic and -1 or 1 end,
+	} end
+	player.GetTeam = function() return 0 end
+	local stat = data.stats or {}
+	player.GetStats = function() return {
+		GetNumProjectsAdvanced = function(_, i) return (stat.done or {})[GameInfo.Projects[i].ProjectType] or 0 end,
+		GetScienceVictoryPoints = function() return stat.light or 0 end, GetScienceVictoryPointsTotalNeeded = function() return 50 end, GetScienceVictoryPointsPerTurn = function() return stat.per or 0 end,
+		GetDiplomaticVictoryPoints = function() return stat.dip or 0 end, GetNumCitiesFollowingReligion = function() return stat.follow or 0 end,
 	} end
 	return player
 end

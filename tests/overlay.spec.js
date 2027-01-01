@@ -11,7 +11,7 @@ test('모드를 넣고 게임을 켜면, 땅을 보고 개척자 자리를 바�
   const app = await open(dir), page = await app.firstWindow(), live = page.locator('#live');
   // 버튼을 누르기 전에는 게임 폴더에 아무것도 안 넣어요
   await expect(page.locator('#linkbox')).toContainText('땅도 자동으로 봐 드릴까요?'); expect(fs.readdirSync(path.join(dir, 'game'))).toEqual([]);
-  await page.click('[data-mod=install]'); await expect(page.locator('#linkbox')).toContainText('One More Turn Link');
+  await page.click('[data-mod=install]'); await expect(page.locator('#linkbox')).toContainText('Fate 6 Link');
   const file = path.join(dir, 'game', 'Mods', 'one-more-turn-link', 'UI', 'OneMoreTurnLink.lua'); expect(fs.readFileSync(file, 'utf8')).toBe(fs.readFileSync(path.resolve('mod/one-more-turn-link/UI/OneMoreTurnLink.lua'), 'utf8'));
   // 그 모드를 가짜 게임에서 진짜로 돌리고, 적은 줄을 게임처럼 Lua.log 에 이어 써요
   const land = { rows: ['gggggggggggggggggggg', 'ggggffggggggggPPgggg', 'ggggPgg^gggpgggGpggg', 'gggggpgPggggogggpggg', 'ggggggfgggppgggGgggg', 'gggggggggggggggggggg', 'gggggggggggggggggggg', 'gggggggggggggggggggg'], see: [[9, 4, 3], [12, 4, 2]], tiles: { '12,5': { resource: 'RESOURCE_COTTON' }, '10,5': { resource: 'RESOURCE_STONE' } } };

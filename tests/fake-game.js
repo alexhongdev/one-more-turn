@@ -13,7 +13,7 @@ const names = {
   features: ['FEATURE_FOREST'], improvements: ['IMPROVEMENT_GOODY_HUT', 'IMPROVEMENT_BARBARIAN_CAMP', 'IMPROVEMENT_PLANTATION'],
   resources: Object.entries(KIND).map(([r, k]) => ({ ResourceType: 'RESOURCE_' + r, ResourceClassType: 'RESOURCECLASS_' + k })),
   units: ['SETTLER', 'WARRIOR', 'SCOUT', 'BUILDER', 'SLINGER', 'TRADER'].map(u => ({ UnitType: 'UNIT_' + u, FoundCity: u === 'SETTLER' })),
-  techs: ['TECH_MINING', 'TECH_POTTERY', 'TECH_IRRIGATION', 'TECH_ANIMAL_HUSBANDRY'],
+  techs: ['TECH_MINING', 'TECH_POTTERY', 'TECH_IRRIGATION', 'TECH_ANIMAL_HUSBANDRY', 'TECH_WRITING', 'TECH_EDUCATION', 'TECH_SMART_MATERIALS'],
 };
 
 // north: 위쪽이 +1 인지 -1 인지, odd: 반 칸 밀린 줄이 홀수 줄(1)인지 짝수 줄(0)인지

@@ -1,8 +1,8 @@
 {
   "name": "one-more-turn",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "private": true,
-  "description": "문명 6 초보용 길잡이 웹앱과 오버레이",
+  "description": "운명6 (Fate 6): 문명 6 초보용 길잡이 웹앱과 오버레이",
   "author": "alexhongdev",
   "main": "overlay/main.js",
   "scripts": {
@@ -16,5 +16,8 @@
     "electron": "45.8.3",
     "electron-builder": "26.18.0",
     "wasmoon": "^1.16.0"
+  },
+  "dependencies": {
+    "electron-updater": "6.8.11"
   }
 }

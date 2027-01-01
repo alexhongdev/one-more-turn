@@ -60,6 +60,33 @@ test('놓치기 쉬운 내 일을 읽는다: 교역로, 사절, 총독, 종교�
   expect(await read({ envoys: 2, nobody: true, governor: 'promote', pantheon: 4, faith: true, era: { score: 7, dark: 11, golden: 22, final: true } })).toEqual({ trade: 0, envoy: 0, gov: 'promote', god: false, era: null });
   expect((await read({ era: { score: 7, dark: 11, golden: 22, min: 60 } }, { turn: 20 })).era.left).toBe(40); expect((await read({ era: { score: 7, dark: 11, golden: 22, min: 60 } }, { turn: 70 })).era.left).toBe(10);
 });
+const seoul = { key: 'LOC_SEOUL', name: '서울', x: 9, y: 5, pop: 5, housing: 7, amenity: 1, capital: true, has: ['BUILDING_PALACE', 'DISTRICT_SEOWON', 'BUILDING_MONUMENT'], can: ['BUILDING_LIBRARY', 'PROJECT_TEST', 'PROJECT_LAUNCH_EARTH_SATELLITE'], later: ['DISTRICT_SPACEPORT'] };
+const readAll = async (me, o = {}) => { const g = await play(world({ ...start, ...o, me: { ...start.me, ...me } })), r = reader(); for (const l of await g.lines()) r.line(l); expect(r.state.errors).toEqual([]); expect(await g.cheats()).toBe(''); return { g, r, s: r.state }; };
+test('내 도시가 가진 것과 지금 만들 수 있는 것을 읽는다', async () => {
+  const { g, r, s } = await readAll({ cities: [seoul] });
+  // 서원은 캠퍼스로 세고, 궁전처럼 안내에 안 쓰는 것과 아직 못 놓는 우주 공항은 빼요
+  expect(s.detail).toEqual([{ x: 9, y: 5, has: [['CAMPUS', 'SEOWON'], ['MONUMENT']], can: { LIBRARY: '', LAUNCH_EARTH_SATELLITE: '' } }]);
+  await g.change(world({ ...start, me: { ...start.me, cities: [{ ...seoul, has: [...seoul.has, 'BUILDING_LIBRARY'], can: ['BUILDING_MADRASA'] }] } }), 'fire("BuildingAddedToMap")'); for (const l of await g.lines()) r.line(l);
+  expect(r.state.detail[0]).toMatchObject({ has: [['CAMPUS', 'SEOWON'], ['MONUMENT'], ['LIBRARY']], can: { UNIVERSITY: 'MADRASA' } });
+});
+test('승리까지 얼마나 왔는지와 턴마다 얻는 것을 읽는다', async () => {
+  const { s } = await readAll({ cities: [seoul, { ...seoul, key: 'B', x: 9, y: 4, capital: false, taken: 1 }], yields: [31.24, 12, 4.5], tourists: 14, religion: 2, stats: { done: { PROJECT_LAUNCH_EARTH_SATELLITE: 1 }, light: 12, per: 3, dip: 6, follow: 4 } }, { others: [{ major: true, home: 20, cities: [] }, { major: true, home: 33, cities: [] }, { major: false, home: 99, cities: [] }] });
+  expect(s.win).toEqual({ done: { LAUNCH_EARTH_SATELLITE: 1 }, light: 12, lightNeed: 50, lightPer: 3, dip: 6, tour: 14, tourNeed: 34, caps: 1, faith: true, follow: 4 });
+  expect(s.yields).toEqual({ sci: 31.2, cul: 12, fai: 4.5 });
+  expect((await readAll({})).s).toMatchObject({ win: { done: {}, caps: 0, faith: false }, yields: { sci: 0, cul: 0, fai: 0 } });
+});
+test('목표까지 가는 길은 게임에 물어보고, 게임이 숨긴 것은 안 적는다', async () => {
+  const paths = { TECH_WRITING: ['TECH_WRITING'], TECH_EDUCATION: ['TECH_MINING', 'TECH_WRITING', 'TECH_EDUCATION'], TECH_SMART_MATERIALS: ['TECH_WRITING', 'TECH_SMART_MATERIALS'], CIVIC_FOREIGN_TRADE: ['CIVIC_CODE_OF_LAWS', 'CIVIC_FOREIGN_TRADE'], CIVIC_COLD_WAR: ['CIVIC_FOREIGN_TRADE', 'CIVIC_COLD_WAR'] };
+  const { s } = await readAll({ paths, techs: ['TECH_MINING'], unseen: ['TECH_SMART_MATERIALS'], blocked: ['TECH_EDUCATION'], civics: ['CIVIC_CODE_OF_LAWS'] });
+  expect(s.ways).toEqual({ T: { WRITING: 'WRITING', EDUCATION: 'WRITING' }, C: { FOREIGN_TRADE: 'FOREIGN_TRADE', COLD_WAR: 'FOREIGN_TRADE' } });
+  expect((await readAll({ paths, techs: ['TECH_MINING', 'TECH_WRITING', 'TECH_EDUCATION', 'TECH_SMART_MATERIALS'] })).s.ways.T).toEqual({});
+});
+test('이기거나 지면 바로 안다', async () => {
+  for (const [signal, over] of [['fire("TeamVictory", 0, 0)', { won: true, what: 'TECHNOLOGY' }], ['fire("TeamVictory", 3, 1)', { won: false, what: 'CULTURE' }], ['fire("PlayerDefeat", 0)', { won: false, what: 'DEFEAT' }], ['fire("PlayerDefeat", 2)', null]]) {
+    const { g, r } = await readAll({}); await g.run(signal); for (const l of await g.lines()) r.line(l); // 게임이 멈춰도 알 수 있게 그 자리에서 적어요
+    expect(r.state.over).toEqual(over);
+  }
+});
 test('시작 화면으로 나가면 판이 끝난 걸 안다', async () => {
   const g = await play(world(start)), r = reader(), feed = async () => { let hit = false; for (const l of await g.lines()) hit = r.line(l) || hit; return hit; };
   await feed(); expect(r.state.units).toHaveLength(1); expect(r.menu).toBe(false);

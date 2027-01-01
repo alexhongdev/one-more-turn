@@ -1,7 +1,8 @@
 -- ===========================================================================
--- One More Turn Link
+-- Fate 6 Link (this folder keeps its first name, One More Turn Link, so that
+-- the game still knows the mod and keeps it switched on)
 --
--- A read-only helper for the One More Turn overlay (a beginner guide).
+-- A read-only helper for the Fate 6 overlay (a beginner guide).
 -- It prints what the local player can ALREADY SEE to Lua.log:
 --   * tiles that player has revealed (never the fog of war)
 --   * that player's own units, cities, gold and research
@@ -18,7 +19,12 @@
 --   U own units        C own cities      F other cities
 --   R the game's own recommended settle spots
 --   P map tiles        L settler lens colour of tiles
+--   D what each own city has and can build (only things the guide talks about)
+--   V how far this player is towards each victory, as in World Rankings
+--   Y science, culture and faith per turn
 --   T current tech     K known techs     I current civic   J known civics
+--   W next step towards a tech or civic, as in the game's own trees
+--   Z the game was won or lost
 --   X something could not be read, and why
 -- A kind is left out of a report when nothing changed since the last one.
 -- ===========================================================================
@@ -36,6 +42,8 @@ local m_lines = {} -- lines of the report being written
 local m_report = 0 -- report number
 local m_turn = -1 -- turn of the last report
 local m_dirty = true -- something changed, report soon
+local m_cityDirty = true -- a city or what it can build may have changed
+local m_goods = nil -- what the guide talks about, looked up once
 local m_wait = MIN_GAP
 local m_watching = {} -- events to let go of when the game closes
 
@@ -289,6 +297,120 @@ local function reportCities(me)
 	listIfNew("C", items)
 end
 
+local DISTRICTS = { "CAMPUS", "THEATER", "HOLY_SITE", "ENCAMPMENT", "COMMERCIAL_HUB", "HARBOR", "INDUSTRIAL_ZONE", "AQUEDUCT", "SPACEPORT" }
+local BUILDINGS = { "MONUMENT", "GRANARY", "LIBRARY", "UNIVERSITY", "RESEARCH_LAB", "AMPHITHEATER", "MUSEUM_ART", "MUSEUM_ARTIFACT", "BROADCAST_CENTER", "SHRINE", "TEMPLE", "BARRACKS", "STABLE", "MARKET", "BANK", "LIGHTHOUSE", "WORKSHOP", "FACTORY", "MAHABODHI_TEMPLE", "POTALA_PALACE", "STATUE_LIBERTY" }
+local PROJECTS = { "LAUNCH_EARTH_SATELLITE", "LAUNCH_MOON_LANDING", "LAUNCH_MARS_BASE", "LAUNCH_MARS_REACTOR", "LAUNCH_MARS_HABITATION", "LAUNCH_MARS_HYDROPONICS", "LAUNCH_EXOPLANET_EXPEDITION", "ORBITAL_LASER", "TERRESTRIAL_LASER" }
+
+-- Every row that counts as one of the names, with a civilization's own version
+-- of it too (a Seowon is a Campus). Printed as CAMPUS or CAMPUS:SEOWON.
+local function goods()
+	if m_goods ~= nil then
+		return m_goods
+	end
+	local out_ = { districts = {}, buildings = {}, projects = {} }
+	local function gather(into, names, rows, key, prefix, replaces, unique, base)
+		local wanted, instead = {}, {}
+		for _, name in ipairs(names) do wanted[prefix .. name] = name end
+		pcall(function()
+			for row in replaces() do instead[row[unique]] = row[base] end
+		end)
+		for row in rows() do
+			local type_ = row[key]
+			if wanted[type_] ~= nil then
+				into[#into + 1] = { row = row, text = wanted[type_] }
+			elseif instead[type_] ~= nil and wanted[instead[type_]] ~= nil then
+				into[#into + 1] = { row = row, text = wanted[instead[type_]] .. ":" .. strip(type_, prefix) }
+			end
+		end
+	end
+	gather(out_.districts, DISTRICTS, GameInfo.Districts, "DistrictType", "DISTRICT_", GameInfo.DistrictReplaces, "CivUniqueDistrictType", "ReplacesDistrictType")
+	gather(out_.buildings, BUILDINGS, GameInfo.Buildings, "BuildingType", "BUILDING_", GameInfo.BuildingReplaces, "CivUniqueBuildingType", "ReplacesBuildingType")
+	gather(out_.projects, PROJECTS, GameInfo.Projects, "ProjectType", "PROJECT_", nil)
+	m_goods = out_
+	return out_
+end
+
+-- x,y,things it has,things it can start now
+local function reportDetail(me)
+	if not m_cityDirty then
+		return
+	end
+	local all, items = goods(), {}
+	for _, city in Players[me]:GetCities():Members() do
+		local has, can = {}, {}
+		local districts, buildings, queue = city:GetDistricts(), city:GetBuildings(), city:GetBuildQueue()
+		local function start(item)
+			if queue:CanProduce(item.row.Hash, true) and queue:CanProduce(item.row.Hash, false, true) then
+				can[#can + 1] = item.text
+			end
+		end
+		for _, item in ipairs(all.districts) do
+			if districts:HasDistrict(item.row.Index, true) then has[#has + 1] = item.text else start(item) end
+		end
+		for _, item in ipairs(all.buildings) do
+			if buildings:HasBuilding(item.row.Index) then has[#has + 1] = item.text else start(item) end
+		end
+		for _, item in ipairs(all.projects) do start(item) end
+		items[#items + 1] = city:GetX() .. "," .. city:GetY() .. "," .. table.concat(has, " ") .. "," .. table.concat(can, " ")
+	end
+	m_cityDirty = false
+	listIfNew("D", items)
+end
+
+-- This player's own line of the World Rankings screen.
+local function reportProgress(me)
+	local player = Players[me]
+	local stats = player:GetStats()
+	local facts = {}
+	local function add(key, fn)
+		local value = try(fn, nil)
+		if value ~= nil then
+			facts[#facts + 1] = key .. "=" .. clean(value)
+		end
+	end
+	add("done", function()
+		local done = {}
+		for _, item in ipairs(goods().projects) do
+			local count = stats:GetNumProjectsAdvanced(item.row.Index)
+			if count > 0 then done[#done + 1] = item.text .. ":" .. count end
+		end
+		return #done > 0 and table.concat(done, " ") or nil
+	end)
+	add("light", function()
+		return stats:GetScienceVictoryPoints() .. " " .. stats:GetScienceVictoryPointsTotalNeeded() .. " " .. short(stats:GetScienceVictoryPointsPerTurn())
+	end)
+	add("dip", function() return stats:GetDiplomaticVictoryPoints() end)
+	-- Foreign tourists visiting, and how many are needed to win.
+	add("tour", function()
+		local need = 1
+		for id = 0, 62 do
+			local other = Players[id]
+			if id ~= me and other ~= nil and other:IsAlive() and other:IsMajor() then
+				need = math.max(need, other:GetCulture():GetStaycationers() + 1)
+			end
+		end
+		return player:GetCulture():GetTouristsTo() .. " " .. need
+	end)
+	add("caps", function()
+		local count = 0
+		for _, city in player:GetCities():Members() do
+			if city:IsOriginalCapital() and city:GetOriginalOwner() ~= me and Players[city:GetOriginalOwner()]:IsMajor() then count = count + 1 end
+		end
+		return count
+	end)
+	add("faith", function() return player:GetReligion():GetReligionTypeCreated() > 0 and 1 or 0 end)
+	add("follow", function() return stats:GetNumCitiesFollowingReligion() end)
+	listIfNew("V", facts)
+end
+
+local function reportYields(me)
+	local player = Players[me]
+	local function rate(fn)
+		return short(try(fn, 0))
+	end
+	listIfNew("Y", { rate(function() return player:GetTechs():GetScienceYield() end) .. "," .. rate(function() return player:GetCulture():GetCultureYield() end) .. "," .. rate(function() return player:GetReligion():GetFaithYield() end) })
+end
+
 -- Only where they stand, and only once this player has them in sight. A city
 -- founded in the fog is not printed until someone looks at it. x,y,1 if a full civilization
 local function reportOtherCities(me)
@@ -332,6 +454,41 @@ local function reportRecommended(me)
 	end
 	table.sort(items)
 	listIfNew("R", items)
+end
+
+local WAY_TECHS = { "WRITING", "ASTROLOGY", "CURRENCY", "BRONZE_WORKING", "IRON_WORKING", "ENGINEERING", "APPRENTICESHIP", "MACHINERY", "EDUCATION", "GUNPOWDER", "METAL_CASTING", "ASTRONOMY", "INDUSTRIALIZATION", "STEEL", "CHEMISTRY", "RADIO", "ADVANCED_FLIGHT", "ROCKETRY", "SATELLITES", "ROBOTICS", "NANOTECHNOLOGY", "NUCLEAR_FUSION", "SMART_MATERIALS", "OFFWORLD_MISSION", "SEASTEADS" }
+local WAY_CIVICS = { "FOREIGN_TRADE", "POLITICAL_PHILOSOPHY", "DRAMA_POETRY", "THEOLOGY", "HUMANISM", "CIVIL_ENGINEERING", "NATURAL_HISTORY", "CONSERVATION", "COLD_WAR", "GLOBAL_WARMING_MITIGATION" }
+
+-- Target and the first thing to pick on the way there. The game shuffles some
+-- trees, so the way is never guessed, and what its trees still hide is left out.
+local function reportWays(me)
+	local items = {}
+	local function ways(mark_, names, rows, prefix, key, shown, has, path, ready)
+		for _, name in ipairs(names) do
+			local goal = rows[prefix .. name]
+			if goal ~= nil and not has(goal.Index) and shown(goal.Index) then
+				for _, step in ipairs(path(goal.Hash) or {}) do
+					local row = rows[step]
+					if row ~= nil and not has(row.Index) and shown(row.Index) and ready(row.Index) then
+						items[#items + 1] = mark_ .. "," .. name .. "," .. strip(row[key], prefix)
+						break
+					end
+				end
+			end
+		end
+	end
+	local techs, culture = Players[me]:GetTechs(), Players[me]:GetCulture()
+	pcall(function()
+		ways("T", WAY_TECHS, GameInfo.Technologies, "TECH_", "TechnologyType",
+			function(i) return techs.IsTechRevealed == nil or techs:IsTechRevealed(i) end, function(i) return techs:HasTech(i) end,
+			function(hash) return techs:GetResearchPath(hash) end, function(i) return techs:CanResearch(i) end)
+	end)
+	pcall(function()
+		ways("C", WAY_CIVICS, GameInfo.Civics, "CIVIC_", "CivicType",
+			function(i) return culture.IsCivicRevealed == nil or culture:IsCivicRevealed(i) end, function(i) return culture:HasCivic(i) end,
+			function(hash) return culture:GetCivicPath(hash) end, function(i) return culture:CanProgress(i) end)
+	end)
+	listIfNew("W", items)
 end
 
 local function reportTechs(me)
@@ -488,10 +645,14 @@ local function report()
 	section("needs", reportNeeds, me)
 	section("units", reportUnits, me)
 	section("cities", reportCities, me)
+	section("detail", reportDetail, me)
+	section("progress", reportProgress, me)
+	section("yields", reportYields, me)
 	section("others", reportOtherCities, me)
 	section("recommended", reportRecommended, me)
 	section("techs", reportTechs, me)
 	section("civics", reportCivics, me)
+	section("ways", reportWays, me)
 	section("map", reportMap, me)
 	section("lens", reportLens, me)
 	if #m_lines > 0 or turn ~= m_turn then
@@ -507,6 +668,33 @@ end
 
 local function mark()
 	m_dirty = true
+end
+
+local function markCities()
+	m_dirty = true
+	m_cityDirty = true
+end
+
+-- The end of the game is printed at once, because the game may stop ticking.
+local function over(text)
+	m_report = m_report + 1
+	print(TAG .. "B|" .. m_report .. "|" .. Game.GetCurrentGameTurn())
+	print(TAG .. "Z|" .. m_report .. "|" .. text)
+	print(TAG .. "E|" .. m_report .. "|1")
+end
+
+local function onTeamVictory(team, victory)
+	pcall(function()
+		local won = team == Players[Game.GetLocalPlayer()]:GetTeam()
+		local row = GameInfo.Victories[victory]
+		over((won and "win" or "lose") .. "," .. (row ~= nil and strip(row.VictoryType, "VICTORY_") or ""))
+	end)
+end
+
+local function onPlayerDefeat(player)
+	pcall(function()
+		if player == Game.GetLocalPlayer() then over("lose,DEFEAT") end
+	end)
 end
 
 local function markMine(player)
@@ -548,6 +736,9 @@ local function start()
 	end
 	print(TAG .. "S|0|on")
 	watch({ "LoadGameViewStateDone", "LocalPlayerTurnBegin", "CityAddedToMap", "ImprovementAddedToMap", "InfluenceChanged", "TradeRouteActivityChanged" }, mark)
+	watch({ "LocalPlayerTurnBegin", "CityAddedToMap", "CityProductionChanged", "CityProductionCompleted", "ResearchCompleted", "CivicCompleted", "DistrictAddedToMap", "DistrictBuildProgressChanged", "BuildingAddedToMap" }, markCities)
+	watch({ "TeamVictory" }, onTeamVictory)
+	watch({ "PlayerDefeat" }, onPlayerDefeat)
 	watch({ "UnitMoveComplete", "UnitAddedToMap", "UnitRemovedFromMap", "UnitChargesChanged", "CityProductionChanged", "CityMadePurchase", "ResearchChanged", "CivicChanged", "TreasuryChanged" }, markMine)
 	watch({ "GovernorPointsChanged", "GovernorAppointed", "GovernorPromoted", "PantheonFounded" }, markMine)
 	pcall(function() ContextPtr:SetShutdown(onShutdown) end)

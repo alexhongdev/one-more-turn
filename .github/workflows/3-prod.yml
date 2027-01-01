@@ -9,3 +9,8 @@ jobs:
   prod:
     uses: ./.github/workflows/_server.yml
     with: { target: prod, back: "${{ inputs.back }}" }
+  app: # 웹사이트가 확인된 다음에만 설치 파일을 만들어요
+    needs: prod
+    permissions: { contents: write }
+    uses: ./.github/workflows/_app.yml
+    with: { target: prod }

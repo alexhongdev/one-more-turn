@@ -1,0 +1,63 @@
+# 그 서버에 올라가 있는 버전으로 설치 파일을 만들어서, 그 서버의 내려받는 곳(릴리스)에 올려요. 2, 3, 4번 파일이 이걸 불러요.
+# 사용자의 프로그램은 여기서 새 버전을 저절로 받아요. 테스트용(app-test)과 운영용(app-prod)은 받는 곳이 달라요.
+name: (공통) 설치 파일 만들기
+on:
+  workflow_call:
+    inputs:
+      target: { required: true, type: string }
+jobs:
+  make:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, name: windows, make: --win }
+          - { os: macos-latest, name: mac, make: --mac }
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    permissions: { contents: write }
+    defaults: { run: { shell: bash } }
+    env:
+      TARGET: ${{ inputs.target }}
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v7
+        with: { node-version: 22 }
+      - name: 그 서버에 올라가 있는 버전 가져오기
+        id: pick
+        run: |
+          git fetch origin site
+          COMMIT=$(git show origin/site:servers.json | node -e 'const s=JSON.parse(require("fs").readFileSync(0,"utf8"))[process.env.TARGET];if(!s||(process.env.TARGET==="test"&&s.verified!==s.commit)){console.error("그 서버에 확인된 버전이 없어요.");process.exit(1)}console.log(s.commit)')
+          git checkout --detach "$COMMIT"
+          echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"
+          if [ -f overlay/installer.nsh ]; then echo "ok=1" >> "$GITHUB_OUTPUT"; else echo "::warning::이 버전에는 설치 프로그램이 없어요. 웹사이트만 올리고, 설치 파일은 그대로 둬요."; fi
+      - name: 준비
+        if: steps.pick.outputs.ok
+        run: |
+          npm ci
+          node node_modules/electron/install.js
+          node tools/server.mjs overlay "$TARGET" overlay-web "${{ steps.pick.outputs.commit }}"
+      - name: 실제로 켜서 확인
+        if: steps.pick.outputs.ok
+        env: { NO_SERVER: "1" }
+        run: npm run test:overlay
+      - name: 설치 파일 만들기
+        if: steps.pick.outputs.ok
+        run: npx electron-builder ${{ matrix.make }} --publish never --config overlay/builder.cjs
+      - name: 내려받는 곳에 올리기 (설치 파일이 먼저, 새 버전 안내가 나중)
+        if: steps.pick.outputs.ok
+        env: { GH_TOKEN: "${{ github.token }}", COMMIT: "${{ steps.pick.outputs.commit }}" }
+        run: |
+          TAG="app-$TARGET"
+          [ "$TARGET" = prod ] && NAME="운명6 내려받기" KIND=--latest || { NAME="운명6 테스트용 (써 보는 버전)"; KIND=--prerelease; }
+          NOTE="윈도우: setup.exe 를 받아서 두 번 눌러요. 그다음부터는 새 버전을 저절로 받아요. 맥: M1~M5는 arm64, 인텔은 x64 파일을 받아요. (버전 $(node -p 'require("./package.json").version'), $COMMIT)"
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "$NAME" --notes "$NOTE" $KIND || gh release view "$TAG" >/dev/null
+          if [ "${{ matrix.name }}" = windows ]; then
+            gh release upload "$TAG" release/*-setup.exe --clobber
+            gh release upload "$TAG" release/latest.yml --clobber
+          else
+            gh release upload "$TAG" release/*-mac-*.zip --clobber
+          fi
+          gh release edit "$TAG" --title "$NAME" --notes "$NOTE"

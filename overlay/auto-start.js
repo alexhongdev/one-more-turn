@@ -5,10 +5,10 @@ const path = require('node:path');
 
 const WAIT = '--wait'; // 이 말을 붙여 켜면 창 없이 기다려요
 
-// 실제 시작 목록. 한 파일짜리 실행 파일은 임시 폴더에서 도니까, 사용자가 받은 진짜 파일 자리를 적어야 해요
+// 실제 시작 목록
 function real(app, env) {
   if (process.platform !== 'win32' && !(process.platform === 'darwin' && app.isPackaged)) return null; // 여기서는 못 해요
-  const what = { path: process.env.PORTABLE_EXECUTABLE_FILE || process.execPath, args: app.isPackaged ? [WAIT] : [app.getAppPath(), WAIT] }, name = `one-more-turn-${env}`;
+  const what = { path: process.execPath, args: app.isPackaged ? [WAIT] : [app.getAppPath(), WAIT] }, name = `one-more-turn-${env}`;
   return {
     where: what.path,
     get: () => { const s = app.getLoginItemSettings(what); return process.platform === 'win32' ? s.launchItems.some(x => x.name === name && x.enabled) : s.openAtLogin; }, // 작업 관리자에서 끈 것도 꺼진 걸로 봐요
