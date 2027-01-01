@@ -90,6 +90,7 @@ main{scroll-margin-top:72px;max-width:1152px;margin:auto;padding:28px 16px 56px;
 .step fieldset{padding:18px 0 4px;border:0}
 .pick{display:flex;align-items:center;gap:10px;text-align:left;padding:8px 14px}.pick small{display:block;line-height:1.35}.pick[aria-pressed=true] small{color:#d5eae8}
 .pick i{width:22px;height:22px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px var(--line);flex:none}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-top:18px}.two label{font-weight:600}
 .whybox{margin:18px 0;color:var(--soft)}.whybox b{color:var(--ink)}
 .tip{background:var(--bg);border-radius:10px;padding:10px 14px;margin-top:12px!important}
 .all{margin-top:30px}.all h3{margin:18px 0 2px}.all ol{list-style:none}
@@ -148,7 +149,7 @@ textarea{min-height:110px;margin:18px 0 10px;display:block}
 .field{margin:22px 0;max-width:520px}.field label{font-weight:600;display:block;margin-bottom:6px}
 .side .perks dt{color:var(--ink);font-weight:600;margin-top:12px}.side .perks dd{color:var(--soft);font-weight:400}
 footer{background:var(--sea);color:#d5eae8;font-size:14px;padding:22px max(16px,calc(50vw - 560px))}
-footer p{max-width:46em}
+footer p{max-width:46em}footer p+p{margin-top:6px}
 
 /* 서버 표시줄: 운영에서는 안 보여요 */
 #envbar{background:#f2b632;color:#12262a;font-weight:600;font-size:14px;text-align:center;padding:6px 16px}

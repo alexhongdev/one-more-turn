@@ -8,7 +8,7 @@
   const SPEED = { online: ['온라인', .5], quick: ['빠름', .67], standard: ['보통', 1], epic: ['서사', 1.5], marathon: ['마라톤', 3] };
   const ED = { base: '기본판', rf: '흥망성쇠', gs: '몰려드는 폭풍' };
   const TABS = ['first', 'guide', 'victory', 'cards', 'notes', 'setup'];
-  const fresh = () => ({ turn: 1, speed: 'standard', ed: 'gs', goal: '', done: {}, ans: {}, notes: [], draft: '', auto: true, start: {}, step: 0 });
+  const fresh = () => ({ turn: 1, speed: 'standard', ed: 'gs', diff: 'chief', goal: '', done: {}, ans: {}, notes: [], draft: '', auto: true, start: {}, step: 0 });
 
   let S = fresh();
   try { S = { ...S, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch (e) {}
@@ -23,12 +23,16 @@
   const rate = () => SPEED[S.speed][1];
   const startOf = s => s.from === 1 ? 1 : Math.round((s.from - 1) * rate()) + 1;
   const stageNo = () => { let n = 0; CIV.stages.forEach((s, i) => { if (S.turn >= startOf(s)) n = i; }); return n; };
+  // 글 속 {60} 은 보통 속도 기준 턴. 고른 게임 속도에 맞는 숫자로 바꿔요
+  const tt = t => t.replace(/\{(\d+)\}/g, (_, n) => n % 10 === 1 ? Math.round((n - 1) * rate()) + 1 : Math.max(1, Math.round(n * rate())));
+  const level = () => LEVELS[S.diff]?.[1] || 'easy';
+
   // 처음 온 사람은 첫 판 따라하기부터, 30턴을 넘겼으면 길잡이부터 보여 줘요
   const tab = () => TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : S.step < STEPS.length && S.turn / rate() <= 30 ? 'first' : 'guide';
 
   // ── 쉬운 말 사전: 글 속 어려운 말을 누를 수 있게 바꿔요 ──
   const wordRe = new RegExp(WORDS.map(w => w[0]).sort((a, b) => b.length - a.length).join('|'), 'g');
-  const easy = t => { const seen = {}; return t.replace(wordRe, w => seen[w] ? w : (seen[w] = `<button type="button" class="w" data-w="${w}">${w}</button>`)); };
+  const easy = t => { const seen = {}; return tt(t).replace(wordRe, w => seen[w] ? w : (seen[w] = `<button type="button" class="w" data-w="${w}">${w}</button>`)); };
 
   function setTurn(n) {
     S.turn = Math.min(1500, Math.max(1, Math.round(n) || 1));
@@ -38,7 +42,7 @@
   // ── 위쪽: 제목, 지도, 턴 막대 ──
   function top_() {
     const n = stageNo();
-    $('#sub').textContent = `문명 6 · ${CIV.name} · ${ED[S.ed]}`;
+    $('#sub').textContent = `문명 6 · ${CIV.name} · ${LEVELS[S.diff][0].split(' (')[0]} 난이도 · ${SPEED[S.speed][0]} 속도`;
     if (document.activeElement !== $('#turn') || +$('#turn').value !== S.turn) $('#turn').value = S.turn;
     $('#stagename').textContent = CIV.stages[n].name;
     if ($('#map').dataset.n !== String(n)) { $('#map').dataset.n = n; $('#map').innerHTML = drawMap(n + 1); }
@@ -94,7 +98,8 @@
       ${s.phase && !goal ? `<p style="margin-top:18px"><a class="btn" href="#victory">승리 방향을 정하면 할 일이 더 나와요</a></p>` : ''}
     </section><div>
       <div class="side"><h3>이 시기가 끝날 때 목표</h3><dl>${Object.entries(s.goal).map(([k, v]) => `<dt>${k}</dt><dd>${v}${k === '도시' && game?.cities ? ` <small>(지금 ${+game.cities}개)</small>` : ''}</dd>`).join('')}</dl></div>
-      <div class="side">${goal ? `<h3>노리는 승리: ${goal.name}</h3><p>${goal.need[S.ed]}</p><a href="#victory">바꾸기</a>` : `<h3>아직 승리를 안 정했어요</h3><p>${s.phase ? '이제 하나로 모을 때예요. 질문 몇 개만 누르면 추천해 드려요.' : '100턴쯤까지는 안 정해도 괜찮아요. 지금은 도시를 늘리는 게 먼저예요.'}</p><a href="#victory">추천받아 보기</a>`}</div>
+      <div class="side">${goal ? `<h3>노리는 승리: ${goal.name}</h3><p>${goal.need[S.ed]}</p><a href="#victory">바꾸기</a>` : `<h3>아직 승리를 안 정했어요</h3><p>${s.phase ? '이제 하나로 모을 때예요. 질문 몇 개만 누르면 추천해 드려요.' : tt('{100}턴쯤까지는 안 정해도 괜찮아요. 지금은 도시를 늘리는 게 먼저예요.')}</p><a href="#victory">추천받아 보기</a>`}</div>
+      <div class="side"><h3>${LEVELS[S.diff][0]} 난이도라면</h3><p>${LEVEL_TIPS[level()].what} ${easy(LEVEL_TIPS[level()][s.phase ? 'late' : 'early'])}</p><a href="#setup">난이도와 속도 바꾸기</a></div>
       <div class="side"><h3>로마가 좋은 점</h3><dl class="perks" style="display:block">${CIV.perks.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl></div>
     </div></div>`;
   }
@@ -119,24 +124,25 @@
     if (a.near === 1) S.ans.near = 2;
   }
   function first() {
-    const p = plan(S.start), say = x => typeof x === 'function' ? x(p) : x, n = Math.min(S.step, STEPS.length), x = STEPS[n];
+    const p = plan(S.start, level()), say = x => tt(typeof x === 'function' ? x(p) : x), n = Math.min(S.step, STEPS.length), x = STEPS[n];
     const known = START.water && ['water', 'land', 'res', 'mtn'].filter(k => S.start[k] != null).length;
     const groups = [...new Set(STEPS.map(s => s.when))];
     return `<div class="cols"><section>
-      ${x ? `<div class="step"><p class="when">${x.when}<span>${n + 1} / ${STEPS.length}</span></p><h2>${say(x.t)}</h2>
+      ${x ? `<div class="step"><p class="when">${tt(x.when)}<span>${n + 1} / ${STEPS.length}</span></p><h2>${say(x.t)}</h2>
         <div class="how">${screen(x.spot)}<p>${easy(say(x.how))}</p></div>
+        ${x.pickers ? `<div class="two"><div><label for="speed">게임 속도</label>${pick('speed', SPEED, S.speed)}</div><div><label for="diff">난이도</label>${pick('diff', LEVELS, S.diff)}</div></div><p class="tip">${LEVEL_TIPS[level()].what} ${easy(LEVEL_TIPS[level()].early)}</p>` : ''}
         ${(x.ask || []).map(askBox).join('')}
         ${x.ask && x.id === 'nb' && S.start.near != null ? `<p class="tip">${easy(p.warn.at(-1))}</p>` : ''}
         <p class="whybox"><b>왜요?</b> ${easy(say(x.why))}</p>
         <div class="row"><button type="button" class="main" data-step-go="${n + 1}">${n === STEPS.length - 1 ? '길잡이로 넘어가기' : '했어요, 다음'}</button>${n ? `<button type="button" data-step-go="${n - 1}">이전</button>` : ''}</div></div>`
-      : `<div class="step"><h2>첫 30턴을 끝냈어요</h2><p class="lead">이제 길잡이를 따라 도시를 늘리면 돼요.</p><div class="row" style="margin-top:16px"><a class="btn" href="#guide">길잡이 보기</a><button type="button" data-step-go="0">처음부터 다시 보기</button></div></div>`}
-      <div class="all">${groups.map(g => `<h3>${g}</h3><ol>${STEPS.map((s, i) => [s, i]).filter(([s]) => s.when === g).map(([s, i]) => `<li class="${i < n ? 'did' : i === n ? 'cur' : ''}"><button type="button" data-step-go="${i}">${say(s.t)}</button></li>`).join('')}</ol>`).join('')}</div>
+      : `<div class="step"><h2>${tt('첫 {30}턴을 끝냈어요')}</h2><p class="lead">이제 길잡이를 따라 도시를 늘리면 돼요.</p><div class="row" style="margin-top:16px"><a class="btn" href="#guide">길잡이 보기</a><button type="button" data-step-go="0">처음부터 다시 보기</button></div></div>`}
+      <div class="all">${groups.map(g => `<h3>${tt(g)}</h3><ol>${STEPS.map((s, i) => [s, i]).filter(([s]) => s.when === g).map(([s, i]) => `<li class="${i < n ? 'did' : i === n ? 'cur' : ''}"><button type="button" data-step-go="${i}">${say(s.t)}</button></li>`).join('')}</ol>`).join('')}</div>
     </section><div>
       <div class="side"><h3>내 땅에 맞춘 순서</h3>${known ? '' : '<p>"내 땅 살펴보고 고르기"에서 고르면 여기가 내 땅에 맞게 바뀌어요. 지금은 기본 순서예요.</p>'}
         <dl class="order"><dt>생산</dt><dd>${p.build.join(' → ')}</dd><dt>연구</dt><dd>${p.tech.join(' → ')}</dd></dl>
         ${p.warn.map(w => `<p class="tip">${easy(w)}</p>`).join('')}</div>
-      <div class="side road"><h3>어디서 시작해도 승리까지</h3><ol>
-        <li class="${n < STEPS.length ? 'cur' : 'did'}"><b>1~30턴</b> 내 땅에 맞게 자리 잡기</li><li><b>31~100턴</b> 도시를 5~7개로 늘리기. 어느 땅이든 같아요.</li><li><b>100턴쯤</b> 그때 제일 유리한 승리 고르기</li></ol>
+      <div class="side road"><h3>어디서 시작해도 가는 길은 같아요</h3><ol>
+        <li class="${n < STEPS.length ? 'cur' : 'did'}"><b>${tt('1~{30}턴')}</b> 내 땅에 맞게 자리 잡기</li><li><b>${tt('{31}~{100}턴')}</b> 도시를 5~7개로 늘리기. 어느 땅이든 같아요.</li><li><b>${tt('{100}턴쯤')}</b> 그때 제일 유리한 승리 고르기</li></ol>
         ${known ? `<p>지금 땅만 보면 <b>${rank()[0].v.name}</b>가 잘 맞아요. 나중에 바뀌어도 괜찮아요.</p>` : ''}</div>
     </div></div>`;
   }
@@ -149,14 +155,19 @@
       QUESTIONS.forEach(x => { const o = x.opts[S.ans[x.id]]; if (!o) return; const d = o[1][k] || 0; p += d; if (d && o[2]) why.push(o[2]); });
       if (k === 'rel' && S.ans.rel === 2) off = '내 종교가 없으면 할 수 없어요';
       if (k === 'rel' && late && S.ans.rel === 1) { p -= 3; why.push('이 시기엔 종교를 만들 자리가 거의 안 남아 있어요'); }
+      if (k === 'dom') {
+        if (S.speed === 'online' || S.speed === 'quick') { p -= 1; why.push('속도가 빨라서 군대가 도착하기 전에 시대가 바뀌기 쉬워요'); }
+        if (S.speed === 'epic' || S.speed === 'marathon') { p += 1; why.push('속도가 느려서 군단을 오래 쓸 수 있어요'); }
+        if (['hard', 'top'].includes(level())) { p -= 1; why.push('이 난이도는 AI 유닛이 더 세요'); }
+      }
       return { k, v, p: off ? -1 : Math.max(0, p), why, off };
     }).sort((a, b) => b.p - a.p);
   }
   function victory() {
     const r = rank(), cnt = QUESTIONS.filter(x => S.ans[x.id] != null).length;
     return `<div class="cols"><section>
-      <h2>지금 어떤 승리가 좋을까?</h2><p class="lead">아는 것만 눌러도 돼요. 20~30턴마다 다시 눌러 보면 상황에 맞게 순위가 바뀌어요.</p>
-      ${QUESTIONS.map(x => `<fieldset><legend>${x.q}</legend>${game && S.auto && x.id in (game.answers || {}) ? '<p class="hint">게임 기록을 보고 자동으로 골랐어요</p>' : x.hint ? `<p class="hint">${x.hint}</p>` : ''}<div class="opts">${x.opts.map((o, i) => `<button type="button" id="a-${x.id}-${i}" data-ans="${x.id}" data-i="${i}" aria-pressed="${S.ans[x.id] === i}">${o[0]}</button>`).join('')}</div></fieldset>`).join('')}
+      <h2>지금 어떤 승리가 좋을까?</h2><p class="lead">세계 순위처럼 게임 화면에서 볼 수 있는 것만 물어봐요. 아는 것만 누르고, ${tt('{20}~{30}')}턴마다 다시 눌러 보면 상황에 맞게 순위가 바뀌어요.</p>
+      ${QUESTIONS.map(x => `<fieldset><legend>${x.q}</legend>${x.hint ? `<p class="hint">${x.hint}</p>` : ''}<div class="opts">${x.opts.map((o, i) => `<button type="button" id="a-${x.id}-${i}" data-ans="${x.id}" data-i="${i}" aria-pressed="${S.ans[x.id] === i}">${o[0]}</button>`).join('')}</div></fieldset>`).join('')}
     </section><section>
       <h2>추천 순위</h2><p class="lead">${cnt ? `${cnt}개 답을 반영했어요.` : '아직은 로마의 기본 성향만 본 순위예요.'}</p>
       <ol class="rank">${r.map((x, i) => `<li class="${x.off ? 'off' : ''}"><div class="top"><span>${x.v.name}</span><span>${x.off ? '불가' : i === 0 ? '추천' : x.p >= 7 ? '좋음' : x.p >= 4 ? '가능' : '비추천'}</span></div>
@@ -172,7 +183,7 @@
   function cardList() {
     const w = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const hit = CARDS.filter(c => (!c.ed || c.ed.includes(S.ed)) && (!cat || c.cat === cat) && w.every(x => [c.t, c.key, c.cat, c.why, ...c.do].join(' ').toLowerCase().includes(x)));
-    return hit.length ? hit.map(c => `<details><summary>${c.t}</summary><ol>${c.do.map(d => `<li>${easy(d)}</li>`).join('')}</ol><p>${easy(c.why)}</p>${c.rome ? `<p class="rome"><b>로마라면</b> ${c.rome}</p>` : ''}</details>`).join('')
+    return hit.length ? hit.map(c => `<details><summary>${c.t}</summary><ol>${c.do.map(d => `<li>${easy(d)}</li>`).join('')}</ol><p>${easy(c.why)}</p>${c.rome ? `<p class="rome"><b>로마라면</b> ${c.rome}</p>` : ''}${c.hard && ['hard', 'top'].includes(level()) ? `<p class="rome"><b>${LEVELS[S.diff][0].split(' (')[0]} 난이도라면</b> ${easy(c.hard)}</p>` : ''}</details>`).join('')
       : `<p>맞는 카드가 없어요. <a href="#notes">메모에 적어 두면</a> 다음에 카드로 만들 수 있어요.</p>`;
   }
   const cards = () => `<h2>무슨 일이 생겼어요?</h2>
@@ -192,7 +203,8 @@
   const setup = () => `<h2>판 설정</h2><p class="lead">게임을 시작할 때 고른 것과 똑같이 맞춰 주세요.</p>
     <div class="field"><label for="ed">게임 버전</label>${pick('ed', ED, S.ed)}<p class="hint">확장팩이 없으면 기본판이에요. 외교 승리는 몰려드는 폭풍에만 있어요.</p></div>
     <div class="field"><label for="speed">게임 속도</label>${pick('speed', SPEED, S.speed)}<p class="hint">속도에 맞춰 길잡이의 턴 구간이 자동으로 바뀌어요.</p></div>
-    ${GAME ? `<div class="field"><label class="check"><input type="checkbox" id="auto" ${S.auto ? 'checked' : ''}> 게임 기록에서 턴 자동으로 맞추기</label><p class="hint">단축키: Ctrl+Shift+H 숨기기와 보이기, Ctrl+Shift+J 클릭 통과. 맥은 Ctrl 대신 Command예요.</p></div>` : ''}
+    <div class="field"><label for="diff">난이도</label>${pick('diff', LEVELS, S.diff)}<p class="hint">난이도가 높을수록 수비를 먼저 추천해요.</p></div>
+    ${GAME ? `<div class="field"><label class="check"><input type="checkbox" id="auto" ${S.auto ? 'checked' : ''}> 게임 기록에서 턴 자동으로 맞추기</label><p class="hint">내 문명의 턴과 도시 수만 읽어요. 다른 문명 기록은 읽지 않아요. 단축키: Ctrl+Shift+H 숨기기와 보이기, Ctrl+Shift+J 클릭 통과. 맥은 Ctrl 대신 Command예요.</p></div>` : ''}
     <div class="field"><h3>첫 판 추천 설정</h3><p>로마(트라야누스), 난이도 족장 또는 대장군, 판게아 맵, 소형 크기, 보통 속도예요.</p></div>
     <div class="field"><h3>새 판 시작</h3><p class="hint">턴, 체크, 승리 선택과 답을 비워요. 메모는 남아요.</p>
     <div class="row" style="margin-top:10px">${askReset ? '<button type="button" class="main" data-act="reset">네, 비울게요</button><button type="button" data-act="noreset">취소</button>' : '<button type="button" data-act="askreset">새 판 시작</button>'}</div></div>`;
@@ -234,7 +246,7 @@
   });
   document.addEventListener('change', e => {
     const t = e.target;
-    if (t.id === 'ed' || t.id === 'speed') { S[t.id] = t.value; save(); top_(); }
+    if (['ed', 'speed', 'diff'].includes(t.id)) { S[t.id] = t.value; save(); top_(); if (tab() === 'first') redraw(t.id); }
     if (t.id === 'turn') t.value = S.turn;
     if (t.id === 'auto') { S.auto = t.checked; save(); if (S.auto) fromGame(game); }
   });
@@ -246,7 +258,6 @@
     game = g;
     $('#link').textContent = g ? (S.auto ? '게임과 연결됨' : '자동 맞추기 꺼짐') : '게임 기록을 기다리는 중';
     if (!g || !S.auto) return;
-    Object.assign(S.ans, g.answers);
     setTurn(g.turn);
   }
 
