@@ -1,0 +1,151 @@
+/* 색은 여기서만 바꾸면 전체에 적용돼요 */
+:root{
+  color-scheme:light dark;
+  --bg:light-dark(#ffffff,#0b1f23);
+  --ink:light-dark(#12262a,#e9f2f1);
+  --soft:light-dark(#4c6165,#a5bbbd);
+  --line:light-dark(#d3dddc,#24434a);
+  --tint:light-dark(#e3f0ee,#12313a);
+  --sea:light-dark(#0e5a63,#0a3f47);
+  --sea2:light-dark(#0b4b53,#07333a);
+  --red:light-dark(#a62b23,#b8382f);
+  --link:light-dark(#a62b23,#ff9a8c);
+  --yolk:#f2b632;
+}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic",sans-serif;overflow-x:clip;word-break:keep-all;overflow-wrap:anywhere}
+h1,h2,h3,p,ol,ul,dl,dd{margin:0;padding:0}
+h1,h2,#turn{font-family:"Do Hyeon","IBM Plex Sans KR",sans-serif;font-weight:400}
+h2{font-size:32px;line-height:1.15}
+h3{font-size:18px;line-height:1.4}
+a{color:var(--link)}
+button,input,textarea,select{font:inherit;color:inherit}
+button{cursor:pointer;min-height:44px;border-radius:8px;border:1px solid var(--line);background:var(--bg);padding:0 16px}
+button.main{background:var(--red);border-color:var(--red);color:#fff;font-weight:600}
+:focus-visible{outline:3px solid var(--yolk);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+/* 머리와 지도 */
+header{background:var(--sea);color:#fff;display:flex;align-items:baseline;gap:14px;padding:12px max(16px,calc(50vw - 560px)) 8px}
+header h1{font-size:32px;line-height:1.1;flex:none}
+header p{flex:1;font-size:15px;color:#d5eae8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+header a{color:#fff;flex:none;font-size:15px;padding:10px 0}
+#map{background:var(--sea);height:clamp(190px,30vw,370px);overflow:hidden}
+#map svg{display:block;width:100%;height:100%}
+#map text{font:600 17px "IBM Plex Sans KR",sans-serif;text-anchor:middle;fill:#12262a;paint-order:stroke;stroke:#fff;stroke-width:4px;stroke-linejoin:round}
+@media(max-width:600px){#map{height:215px}#map svg{width:150%;margin-left:-25%}#map text{font-size:22px}}
+
+/* 턴 막대 */
+#turnbar{position:sticky;top:0;z-index:5;background:var(--red);color:#fff}
+#turnbar .in{max-width:1120px;margin:auto;padding:8px 16px;display:flex;align-items:center;gap:10px}
+#turnbar label{font-weight:600}
+#turn{width:3.1ch;box-sizing:content-box;padding:0 4px;height:48px;font-size:40px;line-height:48px;text-align:center;background:transparent;border:0;border-bottom:2px solid #ffffff80;color:#fff;-moz-appearance:textfield;appearance:textfield}
+#turn::-webkit-inner-spin-button{display:none}
+.steps{display:flex;gap:6px;flex:none}
+.steps button{background:#ffffff1f;border-color:#ffffff66;color:#fff;font-weight:600;min-width:48px;padding:0 8px}
+#stagename{margin-left:auto;font-weight:600;text-align:right;line-height:1.3}
+@media(max-width:420px){#turnbar .in{gap:7px;padding-inline:12px}#turn{font-size:34px}.steps button{min-width:44px;padding:0 4px}#stagename{font-size:14px}}
+
+/* 탭 */
+nav{display:flex;max-width:1152px;margin:auto;padding:0 16px;border-bottom:1px solid var(--line);overflow-x:auto}
+nav a{flex:1 0 auto;text-align:center;padding:12px 8px;color:var(--soft);text-decoration:none;font-weight:600;border-bottom:3px solid transparent}
+nav a[aria-current]{color:var(--ink);border-color:var(--red)}
+main{max-width:1152px;margin:auto;padding:28px 16px 56px;min-height:50vh}
+.lead{color:var(--soft);margin-top:6px;max-width:42em}
+.cols{display:grid;gap:36px}
+@media(min-width:900px){.cols{grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:56px}}
+
+/* 길잡이 */
+.stages{display:flex;gap:4px;margin:18px 0 6px}
+.stages button{flex:1;min-height:44px;padding:0;border:0;background:none;display:grid;align-items:center}
+.stages button::before{content:"";height:8px;border-radius:4px;background:var(--line)}
+.stages button.past::before{background:var(--sea)}
+.stages button.now::before{background:var(--red);height:14px;border-radius:7px}
+.todo{list-style:none}
+.todo li{border-bottom:1px solid var(--line)}
+.todo label{display:grid;grid-template-columns:28px minmax(0,1fr);gap:14px;padding:18px 0;cursor:pointer}
+.todo input{appearance:none;width:28px;height:28px;margin:0;border:2px solid var(--soft);border-radius:8px;display:grid;place-items:center}
+.todo input:checked{background:var(--sea);border-color:var(--sea)}
+.todo input:checked::after{content:"";width:7px;height:13px;border:solid #fff;border-width:0 3px 3px 0;transform:translateY(-2px) rotate(45deg)}
+.todo b{font-size:18px;line-height:1.4;display:block}
+.todo span span{color:var(--soft);display:block;margin-top:2px}
+.todo input:checked+span b{text-decoration:line-through;color:var(--soft)}
+.side{background:var(--tint);border-radius:14px;padding:20px;align-self:start}
+.side+.side{margin-top:16px}
+.side dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 16px;margin-top:10px}
+.side dt{color:var(--soft)}.side dd{font-weight:600}
+.side p{margin-top:6px}.side button,.side .btn{margin-top:14px}
+.btn{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border-radius:8px;background:var(--red);color:#fff;text-decoration:none;font-weight:600}
+
+/* 승리 추천 */
+fieldset{border:0;margin:0;padding:16px 0;border-bottom:1px solid var(--line)}
+legend{padding:0;font-weight:600;font-size:17px;float:left;width:100%}
+.hint{color:var(--soft);font-size:14px;clear:both}
+.opts{display:flex;flex-wrap:wrap;gap:8px;padding-top:10px;clear:both}
+.opts button[aria-pressed=true]{background:var(--sea);border-color:var(--sea);color:#fff;font-weight:600}
+.rank{list-style:none}
+.rank li{padding:14px 0;border-bottom:1px solid var(--line)}
+.rank .top{display:flex;justify-content:space-between;gap:10px;font-weight:600}
+.bar{height:12px;border-radius:6px;background:var(--line);margin:8px 0;overflow:hidden}
+.bar i{display:block;height:100%;border-radius:6px}
+.rank p{color:var(--soft);font-size:15px}
+.rank button{margin-top:8px}
+.rank li.off{opacity:.8}
+
+/* 상황 카드 */
+#q{width:100%;max-width:520px;min-height:48px;font-size:17px;padding:0 14px;border:2px solid var(--sea);border-radius:10px;background:var(--bg);display:block;margin:18px 0 0}
+.opts.cats{padding:12px 0 16px}
+.grid{display:grid;gap:0 40px}
+@media(min-width:800px){.grid{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}}
+details{border-bottom:1px solid var(--line)}
+summary{list-style:none;cursor:pointer;padding:15px 30px 15px 0;font-weight:600;font-size:17px;line-height:1.45;position:relative}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"";position:absolute;right:6px;top:22px;width:9px;height:9px;border:solid var(--soft);border-width:0 2px 2px 0;transform:rotate(45deg)}
+details[open] summary::after{transform:translateY(5px) rotate(225deg)}
+details ol{padding-left:1.4em}details li{padding:3px 0}
+details p{margin:10px 0 0;color:var(--soft)}
+details .rome{background:var(--tint);color:var(--ink);border-radius:10px;padding:10px 14px}
+details>:last-child{margin-bottom:18px}
+
+/* 메모, 설정 */
+textarea,select{width:100%;border:2px solid var(--line);border-radius:10px;background:var(--bg);padding:12px 14px;min-height:48px}
+textarea{min-height:110px;margin:18px 0 10px;display:block}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+.notes{list-style:none;margin-top:24px}
+.notes li{display:flex;gap:14px;align-items:center;border-top:1px solid var(--line);padding:10px 0}
+.notes b{flex:none;width:4.5em;color:var(--link)}.notes span{flex:1}
+.field{margin:22px 0;max-width:520px}.field label{font-weight:600;display:block;margin-bottom:6px}
+.perks dt{font-weight:600;margin-top:12px}.perks dd{color:var(--soft)}
+footer{background:var(--sea);color:#d5eae8;font-size:14px;padding:22px max(16px,calc(50vw - 560px))}
+footer p{max-width:46em}
+
+/* 서버 표시줄: 운영에서는 안 보여요 */
+#envbar{background:#f2b632;color:#12262a;font-weight:600;font-size:14px;text-align:center;padding:6px 16px}
+[data-env=dev] #envbar{background:#c9d2d3}
+.check{display:flex!important;gap:10px;align-items:center}.check input{width:22px;height:22px;accent-color:#a62b23}
+small{font-weight:400;color:var(--soft);font-size:.85em}
+
+/* 게임 위에 뜨는 작은 화면 */
+html.mini{color-scheme:dark;background:transparent;height:100%;font-size:15px}
+.mini body{height:100%;overflow:hidden auto;background:#0b1f23eb;border-radius:12px;border:1px solid #ffffff2e;font-size:15px;scrollbar-width:thin}
+.mini header,.mini #map,.mini footer,.mini .lead,.mini main .side:has(.perks){display:none}
+.mini #envbar{font-size:13px;padding:3px 10px}
+#win{display:flex;align-items:center;gap:6px;padding:6px 8px 6px 14px;background:#0a3f47;color:#d5eae8;font-size:13px;-webkit-app-region:drag}
+#win span{flex:1}
+#win button{min-height:30px;padding:0 10px;font-size:13px;background:transparent;border-color:#ffffff4d;color:#fff;-webkit-app-region:no-drag}
+.mini #turnbar .in{padding:4px 10px;gap:8px}
+.mini #turn{font-size:30px;height:38px;line-height:38px}
+.mini .steps button{min-height:36px;min-width:38px;padding:0 6px}
+.mini #stagename{font-size:14px}
+.mini nav{padding:0 6px}.mini nav a{padding:8px 4px;font-size:14px}
+.mini main{padding:14px 14px 20px}
+.mini h2{font-size:22px}.mini .stages{margin:4px 0}
+.mini .stages button{min-height:26px}
+.mini .cols{gap:16px}.mini .side{padding:12px 14px}
+.mini .todo label{padding:10px 0;gap:10px}.mini .todo b{font-size:16px}.mini .todo span span{font-size:14px}
+.mini summary{padding-block:10px;font-size:15px}.mini summary::after{top:16px}
+.mini #q{margin-top:10px;min-height:42px;font-size:16px}
+.folded nav,.folded main,.folded #envbar{display:none}
