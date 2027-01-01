@@ -31,24 +31,34 @@ test('한 서버에 올려도 다른 서버 파일은 안 바뀐다', async () =
   expect(see('test')).toContain('new2222'); expect(see('dev')).toContain('old1111');
 });
 
-const HEAD = 'Game Turn, Player, Num Cities, Population, Techs, Civics, TILES: Owned, BALANCE: Gold, YIELDS: Science, Culture';
-const row = (t, who, c, s, k) => `${t}, CIVILIZATION_${who}, ${c}, 9, 5, 4, 20, 100, ${s}, ${k}`;
+// 진짜 문명 6 기록과 똑같은 모양이에요 (같은 이름의 칸이 두 번 나와요)
+const HEAD = 'Game Turn, Player, Num Cities, Population, Techs, Civics, Land Units, corps, Armies, Naval Units, TILES: Owned, Improved, BALANCE: Gold, Faith, YIELDS: Science, Culture, Gold, Faith, Production, Food';
+const QHEAD = 'Game Turn, City, Production Added, Current Item, Current Production, Production Needed, Overflow';
+const row = (t, who, c, o = {}) => `${t}, CIVILIZATION_${who}, ${c}, ${o.pop ?? 2}, ${o.tech ?? 1}, ${o.civic ?? 1}, ${o.unit ?? 2}, 0, 0, 0, 9, ${o.imp ?? 0}, ${o.gold ?? 87}, 0, 3, 3, ${o.per ?? 7}, 0, 6, 6`;
+const make = (t, city, item, have, need, add = 6) => `${t}, LOC_CITY_NAME_${city}, ${add}.0, ${item}, ${have}.0, ${need}, 0.0`;
+const STATS = [HEAD, row(10, 'ROME', 1, { tech: 0 }), row(10, 'EGYPT', 1), row(11, 'ROME', 1), row(11, 'EGYPT', 1), row(12, 'ROME', 1), ''].join('\r\n');
+const QUEUE = [QHEAD, make(9, 'ROME', 'UNIT_SCOUT', 33, 30, 5), make(9, 'PARIS', 'UNIT_BUILDER', 28, 50), make(11, 'ROME', 'UNIT_SETTLER', 15, 80), make(12, 'ROME', 'UNIT_SETTLER', 21, 80), ''].join('\r\n');
 
-test('내 문명의 턴과 도시 수만 읽고, 다른 문명 정보는 안 꺼낸다', () => {
-  const g = parse([HEAD, row(41, 'ROME', 3, 10, 9), row(41, 'EGYPT', 4, 20, 4), row(42, 'ROME', 4, 9, 9), row(42, 'EGYPT', 7, 55, 66)].join('\r\n'));
-  expect(g).toEqual({ turn: 42, cities: 4 });
-  const other = parse([HEAD, row(42, 'ROME', 4, 9, 9), row(42, 'EGYPT', 1, 1, 1)].join('\n'));
-  expect(other).toEqual(g); // 다른 문명 숫자가 달라도 결과는 똑같아요
+test('내 문명 기록을 제대로 읽는다', () => {
+  expect(parse(STATS, QUEUE)).toMatchObject({ turn: 12, cities: 1, pop: 2, units: 2, gold: 87, goldPer: 7, speed: 'standard', newTech: false, built: { UNIT_SCOUT: 1 }, making: [{ city: 'ROME', item: 'UNIT_SETTLER', have: 21, need: 80, left: 10 }] });
+  expect(parse(STATS)).toMatchObject({ turn: 12, making: [], built: {}, speed: null }); // 생산 기록이 없어도 괜찮아요
 });
-test('지난 판 기록, 빈 파일, 이상한 파일에도 안 멈춘다', () => {
-  expect(parse([HEAD, row(200, 'ROME', 9, 99, 99), row(1, 'ROME', 1, 2, 1), row(2, 'ROME', 1, 2, 1)].join('\n'))).toEqual({ turn: 2, cities: 1 });
-  for (const t of ['', HEAD, 'a,b\n1,2', HEAD + '\n망가진 줄', HEAD + '\n' + row(30, 'EGYPT', 2, 5, 5)]) expect(parse(t)).toBeNull();
+test('다른 문명 기록은 결과에 전혀 영향을 주지 않는다', () => {
+  const mine = parse(STATS, QUEUE);
+  const s2 = STATS.replace(/CIVILIZATION_EGYPT, 1, 2/g, 'CIVILIZATION_EGYPT, 9, 77'), q2 = QUEUE.replace('UNIT_BUILDER, 28.0', 'UNIT_BUILDER, 50.0');
+  expect(s2 + q2).not.toBe(STATS + QUEUE);
+  expect(parse(s2, q2)).toEqual(mine);
+  expect(JSON.stringify(mine)).not.toMatch(/EGYPT|PARIS/);
+});
+test('새 판, 불러온 판, 빈 파일, 이상한 파일에도 안 멈춘다', () => {
+  expect(parse([HEAD, row(200, 'ROME', 9), row(1, 'ROME', 0), row(2, 'ROME', 1)].join('\n'), [QHEAD, make(150, 'ROME', 'UNIT_SLINGER', 35, 35), make(2, 'ROME', 'UNIT_SCOUT', 4, 15, 4)].join('\n'))).toMatchObject({ turn: 2, cities: 1, built: {}, speed: 'online' });
+  for (const t of ['', HEAD, 'a,b\n1,2', HEAD + '\n망가진 줄', HEAD + '\n' + row(30, 'EGYPT', 2)]) expect(parse(t, t)).toBeNull();
 });
 test('파일이 바뀌면 다시 알려 준다', async () => {
   const f = path.join(tmp(), 'Player_Stats.csv'), got = [];
   const id = watch(g => got.push(g.turn), [f], 30);
-  fs.writeFileSync(f, [HEAD, row(5, 'ROME', 1, 2, 1)].join('\n')); await expect.poll(() => got).toEqual([5]);
-  fs.appendFileSync(f, '\n' + row(6, 'ROME', 1, 2, 1)); await expect.poll(() => got).toEqual([5, 6]);
+  fs.writeFileSync(f, [HEAD, row(5, 'ROME', 1)].join('\n')); await expect.poll(() => got).toEqual([5]);
+  fs.appendFileSync(f, '\n' + row(6, 'ROME', 1)); await expect.poll(() => got).toEqual([5, 6]);
   clearInterval(id);
 });
 test('윈도우와 맥의 기록 폴더를 둘 다 찾아본다', () => {

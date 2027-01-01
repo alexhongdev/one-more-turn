@@ -144,3 +144,17 @@ test('속도를 바꾸면 턴 숫자가, 난이도를 바꾸면 추천이 달라
   await expect(page.locator('#hits')).toContainText('신 난이도라면');
   for (const h of ['first', 'guide', 'victory', 'cards', 'setup']) { await page.goto(AT.prod + '#' + h); await expect(page.locator('#view')).not.toContainText(/[{}]/); }
 });
+
+test('지금 추천이 상황에 맞게 나오고, 세 개를 안 넘는다', async ({ page }) => {
+  await page.goto(AT.prod);
+  const r = await page.evaluate(() => {
+    const base = { turn: 12, cities: 1, pop: 2, popTurns: 2, units: 2, improved: 0, techs: 1, civics: 1, newTech: false, newCivic: false, gold: 87, goldPer: 7, making: [{ city: 'ROME', item: 'UNIT_SETTLER', have: 21, need: 80, left: 10 }], built: { UNIT_SCOUT: 1 } };
+    const ids = (o, c = {}) => coach({ ...base, ...o }, { r: 1, level: 'easy', p: plan({}), ...c }).map(x => x.id);
+    return {
+      real: ids({}), none: ids({ turn: 1, cities: 0, making: [], built: {} }), slow: ids({}, { r: 3 }), debt: ids({ gold: -5, goldPer: -3 })[0],
+      wait: ids({ built: { UNIT_SCOUT: 1, UNIT_SETTLER: 1, UNIT_SLINGER: 1 }, making: [] })[0], done: ids({ built: { UNIT_SCOUT: 1, UNIT_SETTLER: 1, UNIT_SLINGER: 1 }, making: [], cities: 2 }),
+      rich: ids({ gold: 210 }), calm: ids({ turn: 20, cities: 2, improved: 3, making: [], built: { UNIT_SLINGER: 1, UNIT_BUILDER: 1, UNIT_SETTLER: 1 } }),
+    };
+  });
+  expect(r).toEqual({ real: ['slinger', 'soon'], none: ['found'], slow: ['soon'], debt: 'gold', wait: 'settle', done: ['ok'], rich: ['slinger', 'soon', 'buy'], calm: ['ok'] });
+});
