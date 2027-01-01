@@ -75,6 +75,19 @@ test('특수지구를 놓을 수 있는 내 칸과, 게임이 보여 주는 보�
   expect(s.spots).toEqual([{ x: 9, y: 5, base: 'CAMPUS', own: 'SEOWON', at: [[8, 5, 1.5], [10, 5, 4]] }]); // (12,5)는 내 땅이 아니에요. 우주 공항은 아직 못 지어요
   await g.change(world({ ...start, me: { ...start.me, cities: [{ ...c, can: [] }] } }), 'fire("CityProductionChanged")'); for (const l of await g.lines()) r.line(l); expect(r.state.spots).toEqual([]);
 });
+test('지금 눈에 보이는 적만 읽는다. 안개 속, 숨은 유닛, 전쟁 중이 아닌 나라는 안 적는다', async () => {
+  const others = [{ major: false, barbarian: true, cities: [] }, { major: true, war: true, cities: [] }, { major: true, cities: [] }];
+  const foes = [{ x: 10, y: 5, type: 'WARRIOR', hurt: 30 }, { x: 15, y: 5, type: 'HORSEMAN' }, { x: 8, y: 5, type: 'HORSEMAN', hidden: true }, { x: 9, y: 6, type: 'ARCHER', owner: 2, power: 15, ranged: 25 }, { x: 9, y: 4, type: 'WARRIOR', owner: 3 }, { x: 8, y: 4, type: 'SETTLER', owner: 2, power: 0 }];
+  const { g, r, s } = await readAll({}, { others, foes });
+  expect(s.foes).toEqual([{ x: 10, y: 5, type: 'WARRIOR', who: 'b', power: 20, ranged: 0, hp: 70 }, { x: 9, y: 6, type: 'ARCHER', who: 'w', power: 15, ranged: 25, hp: 100 }]); expect(s.policy.war).toBe(1);
+  await g.change(world({ ...start, others })); for (const l of await g.lines()) r.line(l); expect(r.state.foes).toEqual([]); // 떠나면 지워요
+});
+test('쓸 수 있는 정책 카드와 칸, 정부를 읽는다', async () => {
+  const policy = { gov: 'GOVERNMENT_CHIEFDOM', govs: ['GOVERNMENT_CHIEFDOM', 'GOVERNMENT_OLIGARCHY'], slots: [['SLOT_MILITARY', 'POLICY_SURVEY'], ['SLOT_ECONOMIC']], cards: ['POLICY_SURVEY', 'POLICY_GOD_KING', 'POLICY_INSPIRATION'], old: ['POLICY_GOD_KING'] };
+  const { s } = await readAll({ policy }); expect(s.policy).toEqual({ slots: [{ type: 'M', card: 'SURVEY' }, { type: 'E', card: '' }], cards: [['SURVEY', 'M'], ['INSPIRATION', 'G']], gov: 'CHIEFDOM', govs: ['CHIEFDOM', 'OLIGARCHY'], free: true, newgov: false, war: 0 });
+  expect((await readAll({ policy: { ...policy, civic: true } })).s.policy).toMatchObject({ free: true, newgov: true }); expect((await readAll({ policy: { ...policy, civic: true, changed: true } })).s.policy.free).toBe(false);
+  expect((await readAll({ policy: { ...policy, slots: [['SLOT_MILITARY', 'POLICY_SURVEY']] } })).s.policy.free).toBe(false); // 빈칸도 없고 막 끝낸 제도도 없으면 못 바꿔요
+});
 test('승리까지 얼마나 왔는지와 턴마다 얻는 것을 읽는다', async () => {
   const { s } = await readAll({ cities: [seoul, { ...seoul, key: 'B', x: 9, y: 4, capital: false, taken: 1 }], yields: [31.24, 12, 4.5], tourists: 14, religion: 2, stats: { done: { PROJECT_LAUNCH_EARTH_SATELLITE: 1 }, light: 12, per: 3, dip: 6, follow: 4 } }, { others: [{ major: true, home: 20, cities: [] }, { major: true, home: 33, cities: [] }, { major: false, home: 99, cities: [] }] });
   expect(s.win).toEqual({ done: { LAUNCH_EARTH_SATELLITE: 1 }, light: 12, lightNeed: 50, lightPer: 3, dip: 6, tour: 14, tourNeed: 34, caps: 1, faith: true, follow: 4 });

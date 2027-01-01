@@ -120,3 +120,26 @@ test('다른 특수지구에 훨씬 좋은 칸은 남겨 둔다', async () => {
   expect(two.map(p => [p.own, p.to.join()])).toEqual([['', '10,5'], ['SEOWON', '8,5']]);
   expect(await places({}, campus({ DISTRICT_CAMPUS: [[10, 5, 5]] }, { can: [] }))).toEqual([]);
 });
+
+// ── 위험 알림 ──
+const barb = [{ major: false, barbarian: true, cities: [] }, { major: true, war: true, cities: [] }], home = (more = {}) => city(9, 5, { wide: 2, ...more }), warrior = (x, y) => ({ type: 'WARRIOR', x, y, left: 2, max: 2 });
+const risk = async (me, foes, o = {}) => lookAtLand(await read(world({ rows: plain(20, 12), see: [[9, 5, 6]], others: barb, me, foes, turn: 20, ...o })));
+test('혼자 있는 개척자 가까이에 적이 보이면, 안전한 칸으로 피하라고 한다', async () => {
+  const far = { cities: [home()], units: [settler(12, 5)] }, r = await risk(far, [{ x: 14, y: 5, type: 'WARRIOR' }]);
+  expect(r.danger.unit).toMatchObject({ id: 'danger', to: [9, 5], t: '개척자를 왼쪽으로 3칸 피해요' }); expect(r.danger.unit.why).toContain('야만인 [전사|Warrior]가 2칸 거리에'); expect(r.settle).toEqual([]); // 위험한데 새 자리로 가라고 하지 않아요
+  for (const [me, foes] of [[far, [{ x: 17, y: 5, type: 'WARRIOR' }]], [{ ...far, units: [settler(12, 5), warrior(12, 5)] }, [{ x: 14, y: 5, type: 'WARRIOR' }]], [{ ...far, units: [settler(9, 5)] }, [{ x: 11, y: 5, type: 'WARRIOR' }]]]) expect((await risk(me, foes)).danger.unit).toBe(null); // 멀거나, 군대와 같이 있거나, 도시 안
+  const first = await risk({ units: [settler(9, 5)] }, [{ x: 11, y: 5, type: 'WARRIOR' }]); expect(first.danger.unit).toBe(null); expect(first.settle[0].stay).toBe(true); // 바로 펼 수 있으면 펴는 게 제일 안전해요
+  const lost = await risk({ units: [settler(13, 5), warrior(7, 5)] }, [{ x: 14, y: 5, type: 'WARRIOR' }], { rows: put(plain(20, 12, 'd'), [[10, 5, 'g']]) }); expect(lost.danger.unit?.t || lost.settle[0]?.t).toBeTruthy(); // 도시가 없어도 멈추지 않아요
+});
+test('도시 가까이에 적이 오면 가진 군대에 맞게 할 일을 말한다', async () => {
+  const foes = [{ x: 12, y: 5, type: 'WARRIOR' }, { x: 11, y: 6, type: 'BARBARIAN_HORSEMAN' }];
+  const bare = (await risk({ cities: [home()], units: [] }, foes)).danger.city; expect(bare).toMatchObject({ urgent: true, t: 'Bogotá 가까이에 적이 2명 있어요' }); expect(bare.how).toContain('투석병을 만들거나'); expect(bare.why).toContain('내 군대는 0명');
+  expect((await risk({ cities: [home()], units: [], techs: ['TECH_ARCHERY'] }, foes)).danger.city.how).toContain('[궁수|Archer]를 만들거나');
+  const safe = (await risk({ cities: [home()], units: [{ type: 'ARCHER', x: 10, y: 5, left: 2, max: 2 }, warrior(8, 5), warrior(9, 6)] }, foes)).danger.city; expect(safe.urgent).toBe(false); expect(safe.how).toBe('[궁수|Archer]를 도시 안에 넣고, 가까이 온 적을 쏴요.');
+  const war = (await risk({ cities: [home({ has: [], can: ['BUILDING_WALLS'] })], units: [] }, [{ x: 12, y: 5, type: 'WARRIOR', owner: 2 }])).danger.city; expect(war.how).toContain('성벽을 먼저'); expect(war.why).toContain('적 [전사|Warrior] 1명');
+  expect((await risk({ cities: [home()], units: [] }, [{ x: 14, y: 5, type: 'WARRIOR' }])).danger.city).toBe(null);
+});
+test('도시를 본 야만인 정찰병을 잡으라고 한다', async () => {
+  const r = (await risk({ cities: [home()], units: [warrior(9, 5)] }, [{ x: 11, y: 5, type: 'SCOUT' }])).danger; expect(r.scout).toMatchObject({ to: [11, 5], how: '[전사|Warrior]를 오른쪽으로 2칸 쪽으로 보내서 공격해요. {별}' }); expect(r.city).toBe(null);
+  expect((await risk({ cities: [home()], units: [] }, [{ x: 11, y: 5, type: 'SCOUT' }])).danger.scout).toBe(null);
+});

@@ -242,6 +242,45 @@ function buildTip(s, g, r) {
   return null;
 }
 
+// ── 위험: 지금 눈에 보이는 적이 가까이 있을 때 ──
+const UNARMED = /^(SETTLER|BUILDER|TRADER|MISSIONARY|APOSTLE|INQUISITOR|GURU|GREAT_|ARCHAEOLOGIST|NATURALIST|ROCK_BAND|SPY|MEDIC|SUPPLY_CONVOY|BATTERING_RAM|SIEGE_TOWER|MILITARY_ENGINEER|OBSERVATION_BALLOON|DRONE)/;
+const SHOOTS = /^(SLINGER|ARCHER|CROSSBOWMAN|FIELD_CANNON|MACHINE_GUN|CHINESE_CROUCHING_TIGER|.*ARCHER$)/, RIDES = /HORSE|CHARIOT|KNIGHT|CAVALRY|COURSER|CUIRASSIER|RAIDER/;
+const FOES = { SCOUT: '정찰병', WARRIOR: '전사', SLINGER: '투석병', ARCHER: '궁수', SPEARMAN: '창병', HEAVY_CHARIOT: '중전차', HORSEMAN: '기마병', SWORDSMAN: '검사', CATAPULT: '캐터펄트', BARBARIAN_HORSEMAN: '기마병', BARBARIAN_HORSE_ARCHER: '궁기병', GALLEY: '갤리', CROSSBOWMAN: '석궁병', PIKEMAN: '파이크병', KNIGHT: '기사', MAN_AT_ARMS: '중갑병', MUSKETMAN: '머스킷병', BOMBARD: '사석포', FIELD_CANNON: '전장포', CAVALRY: '기병대', CARAVEL: '캐러벨', FRIGATE: '프리깃', INFANTRY: '보병', ARTILLERY: '야포', TANK: '탱크', TREBUCHET: '트레뷰셋' };
+const unitEn = k => k.replace(/^BARBARIAN_/, '').toLowerCase().split('_').map(w => w[0].toUpperCase() + w.slice(1)).join(' '), unitKo = k => FOES[k] ? `[${FOES[k]}|${unitEn(k)}]` : unitEn(k), unitJosa = (k, a, b) => unitKo(k) + josa(FOES[k] || '유닛', a, b).slice((FOES[k] || '유닛').length);
+function danger(s, g) {
+  const foes = (s.foes || []).map(f => ({ ...f, p: [f.x, f.y], sea: has(g.at([f.x, f.y]), 'w') })), army = s.units.filter(u => !UNARMED.test(u.type)), guards = army.filter(u => u.type !== 'SCOUT'), homes = s.cities.map(c => [c.x, c.y]), at = u => [u.x, u.y];
+  const name = f => `${f.who === 'b' ? '야만인 ' : '적 '}${unitKo(f.type)}`, out = { unit: null, city: null, scout: null, founder: null };
+  // 혼자 있는 개척자와 건설자: 한 번에 빼앗겨요
+  for (const u of s.units.filter(x => x.founds || x.type === 'BUILDER').sort((a, b) => b.founds - a.founds)) {
+    const p = at(u), near = foes.filter(f => !f.sea && f.type !== 'SCOUT' && g.dist(f.p, p) <= (RIDES.test(f.type) ? 4 : 3)).sort((a, b) => g.dist(a.p, p) - g.dist(b.p, p))[0];
+    if (!near || homes.some(h => g.dist(h, p) === 0) || army.some(a => g.dist(at(a), p) === 0)) continue;
+    const go = travel(s, g, u, 7), safe = [...homes.map(h => ({ p: h, what: '내 도시예요' })), ...guards.map(a => ({ p: at(a), what: '내 군대가 있는 칸이에요' }))].map(x => ({ ...x, n: go(x.p) })).filter(x => x.n != null && x.n <= 3).sort((a, b) => a.n - b.n || g.dist(a.p, p) - g.dist(b.p, p))[0], who = u.founds ? '개척자' : '건설자', d = g.dist(near.p, p);
+    out.unit = { id: 'danger', t: safe ? `${who}를 ${g.say(p, safe.p)} 피해요` : `${who} 가까이에 적이 있어요`, how: safe ? `{별}거기는 ${safe.what}. 적이 지나갈 때까지 기다려요.` : '적에게서 먼 쪽으로 옮기고, 가까운 군대를 불러서 같은 칸에 세워요.', why: `${near.who === 'b' ? '야만인 ' : '적 '}${unitJosa(near.type, '이', '가')} ${d}칸 거리에 보여요. 혼자 있는 ${josa(who, '은', '는')} 싸우지 못하고 한 번에 빼앗겨요.`, ...(safe ? { to: safe.p, map: picture(s, g, p, safe.p) } : {}) };
+    if (u.founds) out.founder = p;
+    break;
+  }
+  // 내 도시 가까이에 온 적
+  let worst = 0;
+  for (const c of s.cities) {
+    const p = [c.x, c.y], near = foes.filter(f => f.type !== 'SCOUT' && g.dist(f.p, p) <= 4 && (!f.sea || f.ranged || g.dist(f.p, p) < 2)), mine = guards.filter(u => g.dist(at(u), p) <= 2); if (!near.length) continue;
+    const bad = near.length - mine.length + (near.some(f => f.who === 'w') ? 1 : 0), v = bad * 2 + near.length; if (out.city && v <= worst) continue; worst = v;
+    const kinds = {}; for (const f of near) kinds[name(f)] = (kinds[name(f)] || 0) + 1;
+    const shooter = guards.filter(u => SHOOTS.test(u.type)).sort((a, b) => g.dist(at(a), p) - g.dist(at(b), p))[0], close = guards.filter(u => g.dist(at(u), p) > 2).sort((a, b) => g.dist(at(a), p) - g.dist(at(b), p))[0], how = [];
+    if (shooter && g.dist(at(shooter), p) <= 4) how.push(g.dist(at(shooter), p) ? `${unitJosa(shooter.type, '을', '를')} 도시 안에 넣고, 가까이 온 적을 쏴요` : `도시 안의 ${unitJosa(shooter.type, '으로', '로')} 가까이 온 적을 쏴요`);
+    else if (!mine.length && close && g.dist(at(close), p) <= 8) how.push(`${unitJosa(close.type, '을', '를')} 도시로 불러요`);
+    const walls = near.some(f => f.who === 'w') && s.detail?.find(x => x.x === c.x && x.y === c.y)?.can?.WALLS !== undefined, unit = s.techs.includes('ARCHERY') ? '[궁수|Archer]를' : '투석병을';
+    if (bad > 0) how.push(walls ? '도시에서 성벽을 먼저 지어요' : `도시에서 ${unit} 만들거나 골드로 사요`);
+    if (!how.length) how.push('군대를 도시 옆에 세우고 요새화(Fortify)해요');
+    out.city = { id: 'siege', urgent: bad > 0, t: `${esc(c.name)} 가까이에 적이 ${near.length}명 있어요`, how: how.join('. ') + '.', why: `보이는 적: ${Object.entries(kinds).map(([k, n]) => `${k} ${n}명`).join(', ')}. 도시 둘레에 내 군대는 ${mine.length}명이에요.` };
+  }
+  // 야만인 정찰병이 도시를 보고 돌아가면 떼로 몰려와요
+  for (const f of foes.filter(x => x.type === 'SCOUT' && x.who === 'b')) {
+    const c = homes.find(h => g.dist(h, f.p) <= 5), u = guards.filter(a => g.dist(at(a), f.p) <= 5).sort((a, b) => g.dist(at(a), f.p) - g.dist(at(b), f.p))[0]; if (!c || !u) continue;
+    out.scout = { id: 'spy', to: f.p, t: '야만인 정찰병을 먼저 잡아요', how: `${unitJosa(u.type, '을', '를')} ${g.say(at(u), f.p)} 쪽으로 보내서 공격해요. {별}`, why: '이 정찰병이 우리 도시를 보고 전초기지로 돌아가면 야만인이 떼로 몰려와요.', map: picture(s, g, at(u), f.p) }; break;
+  }
+  return out;
+}
+
 // ── 부족 마을: 먼저 가는 문명만 선물을 받아요 ──
 const KO_UNIT = { SCOUT: '정찰병', WARRIOR: '전사', SLINGER: '투석병', ARCHER: '궁수' };
 function hutTip(s, g) {
@@ -274,9 +313,14 @@ function lookAtLand(s, r = 1) {
   const g = grid(s), taken = [...s.cities.map(c => [c.x, c.y]), ...s.others.map(o => [o[0], o[1]])], go = [];
   for (const u of s.units.filter(x => x.founds).slice(0, 3)) { const t = settleTip(s, g, u, taken, r); go.push(t); if (t.to) taken.push(t.to); }
   const maker = s.cities.find(c => c.making === 'UNIT_SETTLER'), home = s.cities.find(c => c.capital) || s.cities[0], first = s.units.find(x => x.founds);
+  const risk = danger(s, g);
+  if (risk.founder) { // 바로 펼 수 있으면 펴는 게 제일 안전해요. 아니면 피하는 게 먼저예요
+    const i = s.units.filter(x => x.founds).findIndex(u => u.x === risk.founder[0] && u.y === risk.founder[1]);
+    if (go[i]?.stay) risk.unit = risk.founder = null; else if (i >= 0 && i < go.length) go.splice(i, 1);
+  }
   return {
-    settle: go, plan: !go.length && maker ? planTip(s, g, maker, taken, r) : null, build: buildTip(s, g, r), hut: hutTip(s, g), places: placeAll(s, g),
-    start: home ? answers(s, g, [home.x, home.y], r) : first ? answers(s, g, go[0].to || [first.x, first.y], r) : {},
+    danger: risk, settle: go, plan: !go.length && maker ? planTip(s, g, maker, taken, r) : null, build: buildTip(s, g, r), hut: hutTip(s, g), places: placeAll(s, g),
+    start: home ? answers(s, g, [home.x, home.y], r) : first ? answers(s, g, go[0]?.to || [first.x, first.y], r) : {},
   };
 }
 if (typeof module !== 'undefined') module.exports = { grid, travel, judge, lookAtLand, RESOURCES };

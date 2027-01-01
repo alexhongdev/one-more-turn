@@ -386,6 +386,28 @@ test('도시가 비면 특수지구를 어느 칸에 놓을지까지 지도와 �
   await expect(live.locator('li').first()).toContainText('Seoul에서 캠퍼스(Seowon)를 만들어요'); await expect(live.locator('li').first()).toContainText('도시에서 왼쪽으로 2칸 간 칸을 눌러요. 그림의 별 자리예요. 게임에 +4'); await expect(live.locator('.lm polygon[fill="#f2b632"]')).toHaveCount(1); await expect(live).toContainText('한 번 지으면 못 옮겨요');
   await page.click('nav a[href="#land"]'); await expect(page.locator('#view')).toContainText('Seoul: 캠퍼스(Seowon) +4'); expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
 });
+test('정책 카드와 정부를 내 상황에 맞게 골라 주고, 바꿀 수 있을 때만 말한다', async ({ page }) => {
+  await page.goto(AT.prod);
+  const r = await page.evaluate(() => {
+    const base = { turn: 30, cities: 2, civ: 'KOREA', gold: 50, goldPer: 5, making: [], built: {}, towns: [], units: [], foes: [] }, cards = [['DISCIPLINE', 'M'], ['SURVEY', 'M'], ['URBAN_PLANNING', 'E'], ['COLONIZATION', 'E'], ['ILKUM', 'E'], ['INSPIRATION', 'G'], ['REVELATION', 'G']];
+    const pick = (slots, g = {}, o = {}, more = []) => { const policy = { slots: slots.map(([type, card = '']) => ({ type, card })), cards: [...cards, ...more], gov: 'CHIEFDOM', govs: [], war: 0 }; const x = pickPolicies(policy, policyView({ ...base, ...g, policy }, { r: 1, goal: 'sci', ed: 'gs', calm: false, ...o })); return [x.plan.map(p => p.card), x.add.map(p => p.card), x.drop]; };
+    const settler = { making: [{ item: 'UNIT_SETTLER' }] }, gov = (now, govs, goal, ed = 'gs') => pickGovernment({ gov: now, govs }, goal, ed);
+    const missing = []; for (const k in POLICY) { if (!POLICY[k][0] || typeof POLICY[k][1](policyView({ ...base, policy: { war: 0 } }, { r: 1 })) !== 'number' || /\\.$/.test(POLICY[k][2])) missing.push(k); } for (const k in GOV_ORDER) for (const x of GOV_ORDER[k]) if (!GOVERNMENTS[x]?.[2]) missing.push(x);
+    return { missing, start: pick([['M'], ['E']]), settler: pick([['M', 'DISCIPLINE'], ['E', 'URBAN_PLANNING']], settler), calm: pick([['M', 'DISCIPLINE'], ['E', 'URBAN_PLANNING']]), noBarb: pick([['M'], ['E']], {}, { calm: true }), wild: pick([['W'], ['E']], {}, { goal: 'rel' }), own: pick([['W', 'GOV_TEST'], ['E', 'URBAN_PLANNING']]),
+      gov: [gov('CHIEFDOM', ['CHIEFDOM', 'OLIGARCHY', 'CLASSICAL_REPUBLIC'], 'sci'), gov('CHIEFDOM', ['OLIGARCHY', 'CLASSICAL_REPUBLIC'], 'dom'), gov('OLIGARCHY', ['OLIGARCHY', 'CLASSICAL_REPUBLIC'], 'sci'), gov('CLASSICAL_REPUBLIC', ['CLASSICAL_REPUBLIC', 'MONARCHY'], 'sci'), gov('MONARCHY', ['COMMUNISM', 'DEMOCRACY'], 'sci', 'base')] };
+  });
+  expect(r).toEqual({ missing: [], start: [['DISCIPLINE', 'COLONIZATION'], ['DISCIPLINE', 'COLONIZATION'], []], settler: [['DISCIPLINE', 'COLONIZATION'], ['COLONIZATION'], ['URBAN_PLANNING']], calm: [['DISCIPLINE', 'URBAN_PLANNING'], [], []], // 비슷하면 안 바꿔요
+    noBarb: [['SURVEY', 'COLONIZATION'], ['SURVEY', 'COLONIZATION'], []], wild: [['COLONIZATION', 'REVELATION'], ['COLONIZATION', 'REVELATION'], []], own: [['URBAN_PLANNING', 'COLONIZATION'], ['COLONIZATION'], ['GOV_TEST']], gov: ['CLASSICAL_REPUBLIC', 'OLIGARCHY', '', 'MONARCHY', 'DEMOCRACY'] });
+});
+test('적이 가까우면 제일 먼저 알려 주고, 정책 카드도 이름으로 알려 준다', async ({ page }) => {
+  await overlay(page); const live = page.locator('#live'), send = async w => page.evaluate(s => window.sendLand(s), await see({ ...LAND, see: [[10, 6, 5]], civ: 'KOREA', turn: 30, ...w })), home = { ...HOME, making: undefined, can: [] };
+  const policy = { gov: 'GOVERNMENT_CHIEFDOM', govs: ['GOVERNMENT_CHIEFDOM'], civic: true, slots: [['SLOT_MILITARY', 'POLICY_SURVEY'], ['SLOT_ECONOMIC', 'POLICY_GOD_KING']], cards: ['POLICY_SURVEY', 'POLICY_GOD_KING', 'POLICY_DISCIPLINE', 'POLICY_URBAN_PLANNING'] }, others = [{ major: false, barbarian: true, cities: [] }];
+  await send({ others, foes: [{ x: 14, y: 6, type: 'WARRIOR' }], me: { cities: [home, TWO[1]], units: [], tech: 'TECH_MINING', policy } });
+  await expect(live.locator('b').first()).toHaveText('A 가까이에 적이 1명 있어요'); await expect(live).toContainText('야만인(Barbarian) 전사(Warrior) 1명'); await expect(live).toContainText('카드를 꽂아요: 규율(Discipline), 도시 계획(Urban Planning)'); await expect(live).toContainText('정책 확정(Confirm Policies)');
+  await page.click('[data-win=fold]'); await expect(page.locator('#top1')).toContainText('적이 1명'); await page.click('[data-win=fold]');
+  await page.click('nav a[href="#guide"]'); await expect(page.locator('#view')).toContainText('지금 좋은 정책 카드'); await page.click('nav a[href="#land"]'); await expect(page.locator('#view .foe')).toHaveCount(1);
+  await send({ others, me: { cities: [home, TWO[1]], tech: 'TECH_MINING', policy: { ...policy, civic: false } } }); await expect(page.locator('#view .foe')).toHaveCount(0); await page.click('nav a[href="#guide"]'); await expect(live).not.toContainText('카드를 꽂아요'); await expect(page.locator('#view')).toContainText('다음 사회 제도를 끝낸 턴에'); expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+});
 test('추천이 이상하면 그때 상황을 적어 두고 복사한다. 밖으로는 안 보낸다', async ({ page }) => {
   await overlay(page); await page.evaluate(() => { window.copied = []; Object.defineProperty(navigator, 'clipboard', { value: { writeText: t => { window.copied.push(t); return Promise.resolve(); } } }); });
   const out = []; page.on('request', r => out.push(r.url())); await expect(page.locator('#odd')).toBeHidden();

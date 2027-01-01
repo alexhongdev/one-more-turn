@@ -17,6 +17,8 @@
 --   G game facts       M gold, gold per turn
 --   N things waiting for this player: free trade routes, envoys, governors, pantheon, era score
 --   U own units        C own cities      F other cities
+--   H enemies in sight right now: barbarians and players at war with this player
+--   O this player's government, policy slots and the cards that can be used
 --   R the game's own recommended settle spots
 --   P map tiles        L settler lens colour of tiles
 --   D what each own city has and can build (only things the guide talks about)
@@ -299,7 +301,7 @@ local function reportCities(me)
 end
 
 local DISTRICTS = { "CAMPUS", "THEATER", "HOLY_SITE", "ENCAMPMENT", "COMMERCIAL_HUB", "HARBOR", "INDUSTRIAL_ZONE", "AQUEDUCT", "SPACEPORT" }
-local BUILDINGS = { "MONUMENT", "GRANARY", "LIBRARY", "UNIVERSITY", "RESEARCH_LAB", "AMPHITHEATER", "MUSEUM_ART", "MUSEUM_ARTIFACT", "BROADCAST_CENTER", "SHRINE", "TEMPLE", "BARRACKS", "STABLE", "MARKET", "BANK", "LIGHTHOUSE", "WORKSHOP", "FACTORY", "MAHABODHI_TEMPLE", "POTALA_PALACE", "STATUE_LIBERTY" }
+local BUILDINGS = { "MONUMENT", "GRANARY", "WALLS", "LIBRARY", "UNIVERSITY", "RESEARCH_LAB", "AMPHITHEATER", "MUSEUM_ART", "MUSEUM_ARTIFACT", "BROADCAST_CENTER", "SHRINE", "TEMPLE", "BARRACKS", "STABLE", "MARKET", "BANK", "LIGHTHOUSE", "WORKSHOP", "FACTORY", "MAHABODHI_TEMPLE", "POTALA_PALACE", "STATUE_LIBERTY" }
 local PROJECTS = { "LAUNCH_EARTH_SATELLITE", "LAUNCH_MOON_LANDING", "LAUNCH_MARS_BASE", "LAUNCH_MARS_REACTOR", "LAUNCH_MARS_HABITATION", "LAUNCH_MARS_HYDROPONICS", "LAUNCH_EXOPLANET_EXPEDITION", "ORBITAL_LASER", "TERRESTRIAL_LASER" }
 
 -- Every row that counts as one of the names, with a civilization's own version
@@ -479,6 +481,74 @@ local function reportRecommended(me)
 	end
 	table.sort(items)
 	listIfNew("R", items)
+end
+
+-- x,y,type,b barbarian or w at war,strength,ranged strength,health left
+-- Only tiles in sight are looked at, one by one, so a hidden unit is never asked about.
+local function reportEnemies(me)
+	local vis, items = PlayersVisibility[me], {}
+	local diplomacy = Players[me]:GetDiplomacy()
+	local w, h = Map.GetGridSize()
+	for index = 0, w * h - 1 do
+		if vis:IsVisible(index) then
+			local plot = Map.GetPlotByIndex(index)
+			for _, unit in ipairs(Units.GetUnitsInPlotLayerID(plot:GetX(), plot:GetY(), MapLayers.ANY) or {}) do
+				local owner = unit:GetOwner()
+				if owner ~= me and vis:IsUnitVisible(unit) then
+					local who = Players[owner]:IsBarbarian() and "b" or (diplomacy:IsAtWarWith(owner) and "w" or nil)
+					local row = who ~= nil and GameInfo.Units[unit:GetUnitType()] or nil
+					if row ~= nil and unit:GetCombat() > 0 then
+						items[#items + 1] = table.concat({ plot:GetX(), plot:GetY(), strip(row.UnitType, "UNIT_"), who, unit:GetCombat(), try(function() return unit:GetRangedCombat() end, 0), 100 - try(function() return unit:GetDamage() end, 0) }, ",")
+					end
+				end
+			end
+		end
+	end
+	listIfNew("H", items)
+end
+
+local function slotLetter(name)
+	return string.sub(strip(name or "", "SLOT_"), 1, 1)
+end
+
+-- What the government screen shows. Nothing is changed here.
+local function reportPolicies(me)
+	local culture, facts = Players[me]:GetCulture(), {}
+	local slots, cards, govs = {}, {}, {}
+	for i = 0, culture:GetNumPolicySlots() - 1 do
+		local row = GameInfo.Policies[culture:GetSlotPolicy(i)]
+		slots[#slots + 1] = slotLetter(GameInfo.GovernmentSlots[culture:GetSlotType(i)].GovernmentSlotType) .. ":" .. (row ~= nil and strip(row.PolicyType, "POLICY_") or "")
+	end
+	for row in GameInfo.Policies() do
+		if culture:IsPolicyUnlocked(row.Hash) and not culture:IsPolicyObsolete(row.Hash) then
+			cards[#cards + 1] = strip(row.PolicyType, "POLICY_") .. ":" .. slotLetter(row.GovernmentSlotType)
+		end
+	end
+	for row in GameInfo.Governments() do
+		if culture:IsGovernmentUnlocked(row.Hash) then govs[#govs + 1] = strip(row.GovernmentType, "GOVERNMENT_") end
+	end
+	local civic = culture:CivicCompletedThisTurn()
+	local now = GameInfo.Governments[culture:GetCurrentGovernment()]
+	local wars = 0
+	for id = 0, 62 do
+		local other = Players[id]
+		if id ~= me and other ~= nil and other:IsAlive() and not other:IsBarbarian() and Players[me]:GetDiplomacy():IsAtWarWith(id) then wars = wars + 1 end
+	end
+	facts[#facts + 1] = "slots=" .. table.concat(slots, " ")
+	facts[#facts + 1] = "gov=" .. (now ~= nil and strip(now.GovernmentType, "GOVERNMENT_") or "")
+	facts[#facts + 1] = "govs=" .. table.concat(govs, " ")
+	facts[#facts + 1] = "free=" .. ((civic or culture:GetNumPolicySlotsOpen() > 0) and not culture:PolicyChangeMade() and 1 or 0)
+	facts[#facts + 1] = "newgov=" .. (culture:CanChangeGovernmentAtAll() and not culture:GovernmentChangeMade() and (now == nil or civic) and 1 or 0)
+	facts[#facts + 1] = "war=" .. wars
+	local part = {}
+	for i, card in ipairs(cards) do
+		part[#part + 1] = card
+		if #part == 30 or i == #cards then
+			facts[#facts + 1] = "cards=" .. table.concat(part, " ")
+			part = {}
+		end
+	end
+	listIfNew("O", facts)
 end
 
 local WAY_TECHS = { "WRITING", "ASTROLOGY", "CURRENCY", "BRONZE_WORKING", "IRON_WORKING", "ENGINEERING", "APPRENTICESHIP", "MACHINERY", "EDUCATION", "GUNPOWDER", "METAL_CASTING", "ASTRONOMY", "INDUSTRIALIZATION", "STEEL", "CHEMISTRY", "RADIO", "ADVANCED_FLIGHT", "ROCKETRY", "SATELLITES", "ROBOTICS", "NANOTECHNOLOGY", "NUCLEAR_FUSION", "SMART_MATERIALS", "OFFWORLD_MISSION", "SEASTEADS" }
@@ -678,6 +748,8 @@ local function report()
 	section("techs", reportTechs, me)
 	section("civics", reportCivics, me)
 	section("ways", reportWays, me)
+	section("enemies", reportEnemies, me)
+	section("policies", reportPolicies, me)
 	section("map", reportMap, me)
 	section("lens", reportLens, me)
 	if #m_lines > 0 or turn ~= m_turn then
@@ -760,7 +832,7 @@ local function start()
 		return
 	end
 	print(TAG .. "S|0|on")
-	watch({ "LoadGameViewStateDone", "LocalPlayerTurnBegin", "CityAddedToMap", "ImprovementAddedToMap", "InfluenceChanged", "TradeRouteActivityChanged" }, mark)
+	watch({ "LoadGameViewStateDone", "LocalPlayerTurnBegin", "CityAddedToMap", "ImprovementAddedToMap", "InfluenceChanged", "TradeRouteActivityChanged", "UnitVisibilityChanged", "DiplomacyDeclareWar", "DiplomacyMakePeace", "CivicCompleted", "GovernmentChanged", "GovernmentPolicyChanged", "GovernmentPolicyObsoleted" }, mark)
 	watch({ "LocalPlayerTurnBegin", "CityAddedToMap", "CityProductionChanged", "CityProductionCompleted", "ResearchCompleted", "CivicCompleted", "DistrictAddedToMap", "DistrictBuildProgressChanged", "BuildingAddedToMap", "CityTileOwnershipChanged", "ImprovementAddedToMap", "FeatureRemovedFromMap" }, markCities)
 	watch({ "TeamVictory" }, onTeamVictory)
 	watch({ "PlayerDefeat" }, onPlayerDefeat)

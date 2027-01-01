@@ -36,11 +36,14 @@ GameInfo = {
 	Improvements = named("ImprovementType", WORLD.names.improvements),
 	Resources = info("ResourceType", WORLD.names.resources),
 	Units = info("UnitType", WORLD.names.units),
-	Buildings = named("BuildingType", { "BUILDING_MONUMENT", "BUILDING_LIBRARY", "BUILDING_PALACE", "BUILDING_MADRASA", "BUILDING_UNIVERSITY" }),
+	Buildings = named("BuildingType", { "BUILDING_MONUMENT", "BUILDING_LIBRARY", "BUILDING_PALACE", "BUILDING_MADRASA", "BUILDING_UNIVERSITY", "BUILDING_WALLS" }),
 	Districts = named("DistrictType", { "DISTRICT_CITY_CENTER", "DISTRICT_CAMPUS", "DISTRICT_GOVERNMENT", "DISTRICT_CANAL", "DISTRICT_SEOWON", "DISTRICT_SPACEPORT" }),
 	Projects = named("ProjectType", { "PROJECT_TEST", "PROJECT_LAUNCH_EARTH_SATELLITE", "PROJECT_ORBITAL_LASER" }),
 	DistrictReplaces = info("CivUniqueDistrictType", { { CivUniqueDistrictType = "DISTRICT_SEOWON", ReplacesDistrictType = "DISTRICT_CAMPUS" } }),
 	BuildingReplaces = info("CivUniqueBuildingType", { { CivUniqueBuildingType = "BUILDING_MADRASA", ReplacesBuildingType = "BUILDING_UNIVERSITY" } }),
+	Policies = info("PolicyType", WORLD.names.policies),
+	GovernmentSlots = named("GovernmentSlotType", { "SLOT_MILITARY", "SLOT_ECONOMIC", "SLOT_DIPLOMATIC", "SLOT_GREAT_PERSON", "SLOT_WILDCARD" }),
+	Governments = named("GovernmentType", { "GOVERNMENT_CHIEFDOM", "GOVERNMENT_OLIGARCHY", "GOVERNMENT_CLASSICAL_REPUBLIC", "GOVERNMENT_MONARCHY" }),
 	Victories = named("VictoryType", { "VICTORY_TECHNOLOGY", "VICTORY_CULTURE", "VICTORY_CONQUEST" }),
 	Technologies = named("TechnologyType", WORLD.names.techs),
 	Civics = named("CivicType", { "CIVIC_CODE_OF_LAWS", "CIVIC_CRAFTSMANSHIP", "CIVIC_FOREIGN_TRADE", "CIVIC_COLD_WAR" }),
@@ -195,6 +198,7 @@ local function playerOf(data, mine)
 		GetCities = function() return members(cities) end,
 	}
 	if not mine then
+		player.IsBarbarian = function() return data.barbarian == true end
 		-- World Rankings shows everyone's domestic tourists. Nothing else of theirs may be read.
 		player.GetCulture = function() return setmetatable({ GetStaycationers = function() return data.home or 0 end }, { __index = function(_, k) CHEATS[#CHEATS + 1] = "other culture " .. k end }) end
 		return setmetatable(player, { __index = function(_, k) CHEATS[#CHEATS + 1] = "other player " .. k end })
@@ -231,11 +235,24 @@ local function playerOf(data, mine)
 		IsCivicRevealed = function(_, i) return not knows(data.unseen or {}, GameInfo.Civics[i].CivicType) end,
 		CanProgress = function(_, i) return not knows(data.blocked or {}, GameInfo.Civics[i].CivicType) end,
 		GetCivicPath = function(_, hash) return path("Civics", "CivicType", hash) end,
+		GetNumPolicySlots = function() return #(data.policy or { slots = {} }).slots end,
+		GetSlotType = function(_, i) return indexOf("GovernmentSlots", data.policy.slots[i + 1][1]) end,
+		GetSlotPolicy = function(_, i) return data.policy.slots[i + 1][2] and indexOf("Policies", data.policy.slots[i + 1][2]) or -1 end,
+		GetNumPolicySlotsOpen = function() local n = 0 for _, s in ipairs((data.policy or { slots = {} }).slots) do if not s[2] then n = n + 1 end end return n end,
+		IsPolicyUnlocked = function(_, hash) return knows((data.policy or {}).cards or {}, GameInfo.Policies[hash].PolicyType) end,
+		IsPolicyObsolete = function(_, hash) return knows((data.policy or {}).old or {}, GameInfo.Policies[hash].PolicyType) end,
+		IsGovernmentUnlocked = function(_, hash) return knows((data.policy or {}).govs or {}, GameInfo.Governments[hash].GovernmentType) end,
+		GetCurrentGovernment = function() return (data.policy or {}).gov and indexOf("Governments", data.policy.gov) or -1 end,
+		CivicCompletedThisTurn = function() return (data.policy or {}).civic == true end,
+		PolicyChangeMade = function() return (data.policy or {}).changed == true end, GovernmentChangeMade = function() return false end,
+		CanChangeGovernmentAtAll = function() return data.policy ~= nil end,
 		GetCultureYield = function() return (data.yields or { 0, 0, 0 })[2] end,
 		GetTouristsTo = function() return data.tourists or 0 end,
 		GetProgressingCivic = function() return data.noCivic and -1 or 1 end,
 	} end
 	player.GetTeam = function() return 0 end
+	player.IsBarbarian = function() return false end
+	player.GetDiplomacy = function() return { IsAtWarWith = function(_, id) return WORLD.players[id + 1].war == true end } end
 	local stat = data.stats or {}
 	player.GetStats = function() return {
 		GetNumProjectsAdvanced = function(_, i) return (stat.done or {})[GameInfo.Projects[i].ProjectType] or 0 end,
@@ -248,7 +265,20 @@ Players = setmetatable({}, { __index = function(_, id)
 	local data = WORLD.players[id + 1]
 	return data and playerOf(data, id == 0) or nil
 end })
+MapLayers = { ANY = 1 }
+Units = { GetUnitsInPlotLayerID = function(x, y)
+	if not tile(y * WORLD.w + x).visible then CHEATS[#CHEATS + 1] = "units in fog" end
+	local out = {}
+	for _, f in ipairs(WORLD.foes or {}) do
+		if f.x == x and f.y == y then
+			local function seen(value) return function() if f.hidden then CHEATS[#CHEATS + 1] = "hidden unit" end return value end end
+			out[#out + 1] = { hidden = f.hidden, GetOwner = function() return f.owner end, GetUnitType = seen(GameInfo.Units["UNIT_" .. f.type].Index), GetCombat = seen(f.power or 20), GetRangedCombat = seen(f.ranged or 0), GetDamage = seen(f.hurt or 0) }
+		end
+	end
+	return out
+end }
 PlayersVisibility = { [0] = {
+	IsUnitVisible = function(_, unit) return not unit.hidden end,
 	IsRevealed = function(_, index) return tile(index).revealed == true end,
 	IsVisible = function(_, index) return tile(index).visible == true end,
 } }

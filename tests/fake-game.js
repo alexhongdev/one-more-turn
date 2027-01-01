@@ -12,8 +12,9 @@ const names = {
   terrains: ['GRASS', 'PLAINS', 'DESERT', 'TUNDRA'].flatMap(t => ['', '_HILLS', '_MOUNTAIN'].map(k => `TERRAIN_${t}${k}`)).concat('TERRAIN_COAST'),
   features: ['FEATURE_FOREST'], improvements: ['IMPROVEMENT_GOODY_HUT', 'IMPROVEMENT_BARBARIAN_CAMP', 'IMPROVEMENT_PLANTATION', 'IMPROVEMENT_MINE'],
   resources: Object.entries(KIND).map(([r, k]) => ({ ResourceType: 'RESOURCE_' + r, ResourceClassType: 'RESOURCECLASS_' + k })),
-  units: ['SETTLER', 'WARRIOR', 'SCOUT', 'BUILDER', 'SLINGER', 'TRADER'].map(u => ({ UnitType: 'UNIT_' + u, FoundCity: u === 'SETTLER' })),
-  techs: ['TECH_MINING', 'TECH_POTTERY', 'TECH_IRRIGATION', 'TECH_ANIMAL_HUSBANDRY', 'TECH_WRITING', 'TECH_EDUCATION', 'TECH_SMART_MATERIALS'],
+  units: ['SETTLER', 'WARRIOR', 'SCOUT', 'BUILDER', 'SLINGER', 'TRADER', 'ARCHER', 'HORSEMAN', 'BARBARIAN_HORSEMAN', 'GALLEY'].map(u => ({ UnitType: 'UNIT_' + u, FoundCity: u === 'SETTLER' })),
+  policies: Object.entries({ MILITARY: ['DISCIPLINE', 'SURVEY', 'AGOGE', 'BASTIONS'], ECONOMIC: ['GOD_KING', 'URBAN_PLANNING', 'ILKUM', 'COLONIZATION', 'NATURAL_PHILOSOPHY'], DIPLOMATIC: ['CHARISMATIC_LEADER'], GREAT_PERSON: ['INSPIRATION'], WILDCARD: ['GOV_TEST'] }).flatMap(([s, l]) => l.map(p => ({ PolicyType: 'POLICY_' + p, GovernmentSlotType: 'SLOT_' + s }))),
+  techs: ['TECH_MINING', 'TECH_POTTERY', 'TECH_IRRIGATION', 'TECH_ANIMAL_HUSBANDRY', 'TECH_WRITING', 'TECH_EDUCATION', 'TECH_SMART_MATERIALS', 'TECH_ARCHERY'],
 };
 
 // north: 위쪽이 +1 인지 -1 인지, odd: 반 칸 밀린 줄이 홀수 줄(1)인지 짝수 줄(0)인지
@@ -44,6 +45,7 @@ function world({ rows, north = 1, odd = 1, see = [], fog = [], tiles = {}, me = 
   return {
     w, h, north, odd, tiles: list, lens, names, civ: 'GRAN_COLOMBIA', diff: 'PRINCE', speed: 'STANDARD', turn: 1, first: 1, last: 500, era: 'ANCIENT', settings: {}, victories: ['TECHNOLOGY', 'CULTURE', 'CONQUEST', 'RELIGIOUS', 'DIPLOMATIC', 'SCORE'], settlerName: 'Settler', ...o,
     recommended: recommended.map(([x, y]) => at(x, y)),
+    foes: (o.foes || []).map(f => ({ owner: 1, ...f })),
     players: [{ gold: 10, goldPer: 5, techs: [], civics: [], ...me }, ...others],
   };
 }

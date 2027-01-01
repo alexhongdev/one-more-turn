@@ -7,7 +7,7 @@ const { StringDecoder } = require('node:string_decoder');
 const TAG = 'OMT|1|';
 const fresh = on => ({
   on, turn: 0, civ: '', speed: '', diff: '', rules: '', lang: '', w: 0, h: 0, north: 1, odd: 1, gold: null, goldPer: null,
-  mp: false, vic: null, last: 0, first: 1, era: '', calm: false, modes: [], needs: {}, detail: [], spots: [], ways: { T: {}, C: {} }, win: {}, yields: null, over: null, units: [], cities: [], others: [], rec: [], techs: [], tech: '', civics: [], civic: '', plots: {}, errors: [],
+  mp: false, vic: null, last: 0, first: 1, era: '', calm: false, modes: [], needs: {}, detail: [], spots: [], foes: [], policy: null, ways: { T: {}, C: {} }, win: {}, yields: null, over: null, units: [], cities: [], others: [], rec: [], techs: [], tech: '', civics: [], civic: '', plots: {}, errors: [],
 });
 const num = t => { const n = parseFloat(t); return Number.isFinite(n) ? n : 0; };
 const items = lines => lines.join(';').split(';').filter(Boolean).map(x => x.split(','));
@@ -42,6 +42,18 @@ const READ = {
   // 도시마다 특수지구를 놓을 수 있는 칸과, 게임이 그 칸에 보여 주는 보너스
   A(s, lines) {
     s.spots = items(lines).map(([x, y, what, at]) => { const [base, own = ''] = (what || '').split(':'), n = (at || '').split(' ').map(num); return { x: num(x), y: num(y), base, own, at: Array.from({ length: Math.floor(n.length / 3) }, (_, i) => n.slice(i * 3, i * 3 + 3)) }; }).filter(p => p.base);
+  },
+  // 지금 눈에 보이는 적. who: b 야만인, w 나와 전쟁 중인 나라
+  H(s, lines) { s.foes = items(lines).map(([x, y, type, who, power, ranged, hp]) => ({ x: num(x), y: num(y), type, who, power: num(power), ranged: num(ranged), hp: num(hp) })); },
+  O(s, lines) {
+    const p = { slots: [], cards: [], gov: '', govs: [], free: false, newgov: false, war: 0 }, two = t => t.split(' ').filter(Boolean).map(x => x.split(':'));
+    for (const [k, v = ''] of lines.join(';').split(';').map(x => x.split('='))) {
+      if (k === 'slots') p.slots = two(v).map(([type, card]) => ({ type, card: card || '' }));
+      if (k === 'cards') p.cards.push(...two(v)); // 카드가 많으면 여러 줄로 나뉘어 와요
+      if (k === 'gov') p.gov = v; if (k === 'govs') p.govs = v.split(' ').filter(Boolean);
+      if (k === 'free' || k === 'newgov') p[k] = v === '1'; if (k === 'war') p.war = num(v);
+    }
+    s.policy = p;
   },
   W(s, lines) { s.ways = { T: {}, C: {} }; for (const [k, goal, next] of items(lines)) if (s.ways[k]) s.ways[k][goal] = next; },
   V(s, lines) {
@@ -86,7 +98,7 @@ function reader() {
       if (!box) return false;
       if (kind !== 'E') { if (READ[kind]) (box.kinds[kind] ||= []).push(text); return false; }
       s ||= fresh(true); s.turn = box.turn;
-      for (const k of 'GMNUCDAVYFRTIKJWPLXZ') if (box.kinds[k]) READ[k](s, box.kinds[k]); // 땅(P)을 먼저 읽고 색(L)을 칠해요
+      for (const k of 'GMNUCDAVYFRTIKJWHOPLXZ') if (box.kinds[k]) READ[k](s, box.kinds[k]); // 땅(P)을 먼저 읽고 색(L)을 칠해요
       box = null; return true;
     },
   };
