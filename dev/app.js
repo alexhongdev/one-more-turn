@@ -7,8 +7,10 @@
   const mini = !!GAME || location.search === '?mini';
   const SPEED = { online: ['온라인', .5], quick: ['빠름', .67], standard: ['보통', 1], epic: ['서사', 1.5], marathon: ['마라톤', 3] };
   const ED = { base: '기본판', rf: '흥망성쇠', gs: '몰려드는 폭풍' };
-  const TABS = ['first', 'guide', 'victory', 'cards', 'notes', 'setup'];
-  const fresh = () => ({ turn: 1, speed: 'standard', ed: 'gs', diff: 'chief', goal: '', done: {}, ans: {}, notes: [], draft: '', auto: true, start: {}, step: 0, civ: 'ROME', lang: 'en', seen: '', link: '' });
+  const TABS = ['first', 'guide', 'land', 'victory', 'cards', 'notes', 'setup'];
+  // 이번 판만의 설정. off 꺼 둔 승리, last 마지막 턴(0 은 모름), from 첫 턴, era 시작 시대, calm 야만인 없음, modes 게임 모드, mp 멀티플레이
+  const plain = () => ({ off: [], last: 0, from: 1, era: 'ANCIENT', calm: false, modes: [], mp: false });
+  const fresh = () => ({ turn: 1, speed: 'standard', ed: 'gs', diff: 'chief', goal: '', done: {}, ans: {}, notes: [], draft: '', auto: true, start: {}, step: 0, civ: 'ROME', lang: 'en', seen: '', link: '', ...plain() });
 
   let S = fresh();
   try { S = { ...S, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch (e) {}
@@ -19,6 +21,9 @@
   const view = $('#view');
   let q = '', cat = '', askReset = false, folded = false, shown = '', drawn = '';
   let csv = null, link = null, game = null, landNow = null, mod = '', past = {}; // 게임과 연결됐을 때만 채워져요
+  let peek = null; // 길잡이에서 다른 시기를 미리 보는 중. 턴은 게임을 따라가니까 안 바꿔요
+  const synced = () => !!GAME && S.auto;
+  let liveHtml = '', pan = null; // pan: 지도를 잡고 끄는 중
 
   // ── 문명마다 다른 글 ── { ROME: '로마일 때', _: '나머지' } 에서 지금 문명 것을 골라요
   const by = x => x && typeof x === 'object' && !Array.isArray(x) ? x[S.civ] ?? x._ : x;
@@ -26,7 +31,10 @@
 
   // ── 턴과 단계 ──
   const rate = () => SPEED[S.speed][1];
-  const startOf = s => s.from === 1 ? 1 : Math.round((s.from - 1) * rate()) + 1;
+  const startOf = s => (s.from === 1 ? 1 : Math.round((s.from - 1) * rate()) + 1) + S.from - 1;
+  const age = () => Math.max(1, S.turn - S.from + 1) / rate(); // 시작한 지 몇 턴째인지 (보통 속도로 쳐서)
+  const late = () => S.era !== 'ANCIENT'; // 늦은 시대에 시작한 판
+  const rules = () => ({ mp: S.mp, calm: S.calm, late: late(), mixed: S.modes.includes('TREE_RANDOMIZER') });
   const stageNo = () => { let n = 0; STAGES.forEach((s, i) => { if (S.turn >= startOf(s)) n = i; }); return n; };
   // 글 속 {60} 은 보통 속도 기준 턴. 고른 게임 속도에 맞는 숫자로 바꿔요
   // [다음 턴|Next Turn] 은 게임 언어가 영어일 때만 영어 이름을 괄호로 붙여요
@@ -35,7 +43,7 @@
   const level = () => LEVELS[S.diff]?.[1] || 'easy';
 
   // 처음 온 사람은 첫 판 따라하기부터, 30턴을 넘겼으면 길잡이부터 보여 줘요
-  const tab = () => TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : S.step < STEPS.length && S.turn / rate() <= 30 ? 'first' : 'guide';
+  const tab = () => TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : S.step < STEPS.length && age() <= 30 && !late() ? 'first' : 'guide';
 
   // ── 쉬운 말 사전: 글 속 어려운 말을 누를 수 있게 바꿔요 ──
   const WORD = Object.fromEntries(WORDS.map(w => [w[0], w]));
@@ -106,43 +114,101 @@
 
   // 추천 옆에 붙는 작은 땅 지도. 내가 밝힌 칸만 그려요. 별이 추천 자리, 흰 점이 지금 위치예요.
   const GROUND = { g: '#86b153', p: '#cdb85c', d: '#e3cf8b', t: '#b3b79a', s: '#eef2f3', c: '#58a7b8', o: '#3d8698' };
-  function landMap(m) {
-    const at = t => [t.x * W / 2, -t.y * R * 1.5], from = at(m.from), to = at(m.to), xs = [], ys = [];
-    let land = '', own = '', river = '', mark = '', names = '';
-    for (const t of m.tiles) {
-      const [x, y] = at(t), is = c => t.fl.includes(c); xs.push(x); ys.push(y);
-      land += `<polygon points="${hex(x, y, R - .5)}" fill="${is('k') ? '#6cc0d6' : GROUND[t.t] || '#8d9496'}"/>`;
-      if (t.o === 'm') own += `<polygon points="${hex(x, y, R - 4)}"/>`;
-      for (const [f, i] of [['1', 1], ['2', 2], ['3', 3]]) if (is(f)) river += `<path d="M${corner(x, y, i)}L${corner(x, y, i + 1)}"/>`;
-      if (is('m')) mark += MARK.m(x, y);
-      else if (is('x')) mark += MARK.city(x, y, 1);
-      else { if (is('h')) mark += MARK.h(x, y); if (/^FOREST/.test(t.f)) mark += MARK.f(x, y); if (/^JUNGLE/.test(t.f)) mark += MARK.j(x, y); if (t.t === 'd' && !is('h')) mark += MARK.d(x, y); }
-      if (t.i === 'GOODY_HUT') names += `<text x="${x}" y="${y + 30}">마을</text>`;
-      else if (t.r && RESOURCES[t.r]) names += `<text x="${x}" y="${y + 30}">${RESOURCES[t.r][0]}</text>`;
+  // 확대, 축소와 끌기: eye 에 지금 보는 곳을 적어 둬요. w 는 보이는 너비, x y 는 옮긴 거리. 추천 자리가 바뀌면 처음으로 돌아가요.
+  const eye = { tip: {}, land: {} };
+  // o: 가운데 칸 [가로, 세로]  base: 처음에 보여 줄 범위 { x, y, w, h }  over: 땅 위에 그릴 것(보이는 너비) => svg
+  function mapFig(kind, of, o, base, over, note) {
+    const g = grid(link), e = eye[kind], spot = p => { const [dx, up] = g.diff(o, p); return [dx * W / 2, -up * R * 1.5]; };
+    if (e.of !== of) Object.assign(e, { of, w: base.w, x: base.x, y: base.y });
+    const all = Object.entries(link.plots).map(([k, t]) => { const p = k.split(',').map(Number); return [...spot(p), t]; });
+    let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const [x, y] of all) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+    const tall = base.h / base.w, min = Math.min(base.w, W * 5), max = Math.max(base.w, x1 - x0 + W * 2, (y1 - y0 + R * 3) / tall), lim = (n, a, b) => Math.min(b, Math.max(a, n));
+    e.w = lim(e.w, min, max); e.x = lim(e.x, x0, x1); e.y = lim(e.y, y0, y1);
+    e.base = base; e.all = { w: max, x: (x0 + x1) / 2, y: (y0 + y1) / 2 }; e.box = [x0, y0, x1, y1];
+    const w = e.w, h = w * tall, near = w < W * 15, mid = w < W * 30, ground = {}, n1 = n => n.toFixed(1);
+    let own = '', river = '', mark = '', names = '';
+    for (const [x, y, t] of all) {
+      if (Math.abs(x - e.x) > w + W || Math.abs(y - e.y) > h + R * 2) continue; // 끌 때 바로 보이게 둘레도 조금 더 그려요
+      const is = c => t.fl.includes(c), c = is('k') ? '#6cc0d6' : is('m') && !mid ? '#6c7476' : GROUND[t.t] || '#8d9496', ring = k => `M${[0, 1, 2, 3, 4, 5].map(i => corner(x, y, i, k)).join('L')}Z`;
+      ground[c] = (ground[c] || '') + ring(R - .5);
+      if (t.o === 'm') own += ring(R - 4);
+      for (const [f, i] of [['1', 1], ['2', 2], ['3', 3]]) if (is(f)) river += `M${corner(x, y, i)}L${corner(x, y, i + 1)}`;
+      if (is('x')) continue; // 도시는 맨 위에 따로 그려요
+      if (is('m')) { if (mid) mark += MARK.m(x, y); }
+      else if (near) { if (is('h')) mark += MARK.h(x, y); if (/^FOREST/.test(t.f)) mark += MARK.f(x, y); if (/^JUNGLE/.test(t.f)) mark += MARK.j(x, y); if (t.t === 'd' && !is('h')) mark += MARK.d(x, y); }
+      const name = t.i === 'GOODY_HUT' ? '마을' : t.i === 'BARBARIAN_CAMP' ? '야만인' : RESOURCES[t.r]?.[0];
+      if (name && near) names += `<text x="${n1(x)}" y="${n1(y + 30)}">${name}</text>`;
+      else if (name && mid) names += `<circle cx="${n1(x)}" cy="${n1(y)}" r="9" fill="${t.i === 'BARBARIAN_CAMP' ? '#a62b23' : t.c === 'L' ? '#c9569c' : '#fff'}"/>`;
     }
-    const x0 = Math.min(...xs) - W / 2, y0 = Math.min(...ys) - R, w = Math.max(...xs) + W / 2 - x0, h = Math.max(...ys) + R - y0, here = from.join() === to.join();
-    const star = [...Array(10).keys()].map(i => { const a = Math.PI / 5 * i - Math.PI / 2, k = i % 2 ? 11 : 25; return (to[0] + k * Math.cos(a)).toFixed(1) + ',' + (to[1] - 10 + k * Math.sin(a)).toFixed(1); }).join(' ');
-    return `<figure class="lm"><svg viewBox="${x0.toFixed(0)} ${y0.toFixed(0)} ${w.toFixed(0)} ${h.toFixed(0)}" role="img" aria-label="내가 밝힌 땅 지도. 별이 추천 자리예요.">${land}<g fill="#a62b2322" stroke="#a62b23" stroke-width="2.5" stroke-dasharray="7 5">${own}</g><g fill="none" stroke="#2f9fb0" stroke-width="9" stroke-linecap="round">${river}</g>${mark}${names}
-      ${here ? '' : `<path d="M${from.join(' ')}L${to.join(' ')}" stroke="#fff" stroke-width="5" stroke-dasharray="10 9"/><circle cx="${from[0]}" cy="${from[1]}" r="13" fill="#fff" stroke="#12262a" stroke-width="5"/>`}
-      <polygon points="${star}" fill="#f2b632" stroke="#12262a" stroke-width="5" stroke-linejoin="round"/></svg><figcaption>별이 추천 자리${here ? '이고, 지금 서 있는 칸이에요' : '예요. 흰 점은 지금 위치예요'}</figcaption></figure>`;
+    const big = w / (W * 9), text = Math.max(1, big * .8); // 멀리서 볼 때는 도시와 별을 크게
+    const city = (p, name, other) => { const [x, y] = spot(p), k = Math.max(1, big * .7); return `<g${other ? ' opacity=".75" filter="grayscale(1)"' : ''}>${MARK.city(x, y, k)}</g>${name ? `<text x="${n1(x)}" y="${n1(y + 34 * k)}" style="font-size:${n1(21 * text)}px">${esc(name)}</text>` : ''}`; };
+    const star = p => { const [x, y] = spot(p), k = Math.max(1, big * .8); return `<polygon points="${[...Array(10).keys()].map(i => { const a = Math.PI / 5 * i - Math.PI / 2, r = (i % 2 ? 11 : 25) * k; return n1(x + r * Math.cos(a)) + ',' + n1(y - 10 + r * Math.sin(a)); }).join(' ')}" fill="#f2b632" stroke="#12262a" stroke-width="${n1(5 * k)}" stroke-linejoin="round"/>`; };
+    const dot = (p, k = Math.max(1, big * .7)) => { const [x, y] = spot(p); return `<circle cx="${n1(x)}" cy="${n1(y)}" r="${n1(13 * k)}" fill="#fff" stroke="#12262a" stroke-width="${n1(5 * k)}"/>`; };
+    const towns = link.others.map(c => city(c, '', true)).join('') + link.cities.map(c => city([c.x, c.y], w < W * 45 ? c.name : '')).join('');
+    const key = (id, label, sign, off) => `<button type="button" id="z-${kind}-${id}" data-zoom="${id}" data-kind="${kind}" aria-label="${label}" title="${label}" ${off ? 'disabled' : ''}>${sign}</button>`;
+    return `<figure class="lm ${kind}"><svg data-map="${kind}" viewBox="${n1(e.x - w / 2)} ${n1(e.y - h / 2)} ${n1(w)} ${n1(h)}" role="img" aria-label="내가 밝힌 땅 지도. 별이 추천 자리예요.">${Object.entries(ground).map(([c, d]) => `<path d="${d}" fill="${c}"/>`).join('')}<path d="${own}" fill="#a62b2322" stroke="#a62b23" stroke-width="2.5" stroke-dasharray="7 5"/><path d="${river}" fill="none" stroke="#2f9fb0" stroke-width="9" stroke-linecap="round"/>${mark}${names}${towns}${over({ star, dot, spot })}</svg>
+      <div class="zoom">${key('out', '축소', '−', w > max - 1)}${key('in', '확대', '+', w < min + 1)}${key('all', '밝힌 땅 전체 보기', '전체', false)}${key('home', '처음 자리로', '처음', false)}</div><figcaption>${note}</figcaption></figure>`;
+  }
+  function landMap(m) {
+    const g = grid(link), at = t => [t.x * W / 2, -t.y * R * 1.5], pts = m.tiles.map(at), here = m.a.join() === m.b.join();
+    const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]), x0 = Math.min(...xs) - W / 2, x1 = Math.max(...xs) + W / 2, y0 = Math.min(...ys) - R, y1 = Math.max(...ys) + R;
+    return mapFig('tip', m.b.join() + '/' + g.dist(m.a, m.b), m.mid, { x: (x0 + x1) / 2, y: (y0 + y1) / 2, w: x1 - x0, h: y1 - y0 },
+      ({ star, dot, spot }) => (here ? '' : `<path d="M${spot(m.a).join(' ')}L${spot(m.b).join(' ')}" stroke="#fff" stroke-width="5" stroke-dasharray="10 9"/>${dot(m.a)}`) + star(m.b),
+      `별이 추천 자리${here ? '이고, 지금 서 있는 칸이에요' : '예요. 흰 점은 지금 위치예요'}`);
+  }
+  // 지도 탭: 내가 밝힌 땅 전체
+  function landTab() {
+    if (!landNow) return `<h2>내가 밝힌 땅</h2><p class="lead" style="display:block">게임과 연결되고 땅 읽기가 켜지면 여기에 지도가 나와요.</p>`;
+    const home = link.cities.find(c => c.capital) || link.cities[0] || link.units.find(u => u.founds) || link.units[0], k = Object.keys(link.plots)[0]; if (!home && !k) return '<h2>내가 밝힌 땅</h2><p>아직 밝힌 땅이 없어요.</p>';
+    const o = home ? [home.x, home.y] : k.split(',').map(Number), stars = [...landNow.settle, landNow.plan, landNow.build, landNow.hut].filter(x => x?.to).map(x => x.to);
+    const wide = Math.max(1, innerWidth - 30), tall = Math.max(.6, Math.min(1.6, (innerHeight - 250) / wide)), w = W * 13;
+    return `<h2>내가 밝힌 땅</h2>${mapFig('land', o.join(), o, { x: 0, y: 0, w, h: w * tall }, ({ star, dot }) => link.units.map(u => dot([u.x, u.y])).join('') + stars.map(star).join(''), '별은 추천 자리, 흰 점은 내 유닛, 회색 도시는 다른 나라예요. 끌어서 옮기고, 마우스 휠로 확대해요.')}`;
+  }
+  const paint = kind => kind === 'tip' ? live() : draw(true);
+  function zoom(kind, how, at) {
+    const e = eye[kind]; if (!e.base) return;
+    if (how === 'all') Object.assign(e, e.all);
+    else if (how === 'home') Object.assign(e, { w: e.base.w, x: e.base.x, y: e.base.y });
+    else {
+      const k = typeof how === 'number' ? how : how === 'in' ? 1 / 1.5 : 1.5, w = Math.min(e.all.w, Math.max(Math.min(e.base.w, W * 5), e.w * k));
+      if (at) { e.x = at[0] + (e.x - at[0]) * w / e.w; e.y = at[1] + (e.y - at[1]) * w / e.w; } // 마우스가 가리키는 곳은 그 자리에
+      e.w = w;
+    }
+    paint(kind);
   }
 
   // ── 길잡이 ──
-  const vics = () => Object.entries(VICTORY).filter(([, v]) => !v.only || v.only === S.ed);
+  const vics = () => Object.entries(VICTORY).filter(([k, v]) => (!v.only || v.only === S.ed) && !S.off.includes(k));
+  // 노릴 승리. 직접 안 정했으면, 게임과 연결됐을 때는 제일 잘 맞는 걸 저절로 골라요
+  const goalKey = () => vics().some(([k]) => k === S.goal) ? S.goal : S.auto && game ? rank().find(x => !x.off)?.k || '' : '';
+  const short = () => S.last && (S.last - S.from + 1) / rate() < 300; // 승리를 끝내기엔 짧은 판
+  // 이번 판에서 조심할 것
+  function match() {
+    const out = [];
+    if (S.mp) out.push(['사람과 하는 판', '사람은 AI보다 일찍 쳐들어와요. 투석병을 먼저 챙기고, 믿을 만한 사람과는 우호 선언을 해요.']);
+    if (late()) out.push([`${ERAS[S.era] || '늦은 시대'}에 시작`, '개척자가 여럿이면 첫 턴에 바로 도시를 펴요. 초반 순서는 건너뛰고 특수지구부터 지어요.']);
+    if (S.off.length) out.push(['꺼 둔 승리', `${S.off.filter(k => VICTORY[k] && (!VICTORY[k].only || VICTORY[k].only === S.ed)).map(k => VICTORY[k].name).join(', ')}. 추천에서 뺐어요.`]);
+    if (short()) out.push([`${S.last}턴에 끝나는 짧은 판`, '승리를 끝까지 못 갈 수 있어요. 도시, 특수지구, 불가사의를 늘려서 점수를 높여요.']);
+    if (S.calm) out.push(['야만인이 없는 판', '군대를 조금 늦게 뽑아도 돼요. 그만큼 개척자를 먼저 뽑아요.']);
+    for (const m of S.modes) if (MODES[m]) out.push([tt(`[${MODES[m][0]}|${MODES[m][1]}]`), MODES[m][2]]);
+    return out.filter(([, t]) => !t.startsWith('. '));
+  }
+  const matchBox = () => { const m = match(); return m.length ? `<div class="side match"><h3>이번 판은 이래요</h3><dl class="perks">${m.map(([a, b]) => `<dt>${a}</dt><dd>${easy(b)}</dd>`).join('')}</dl></div>` : ''; };
   function guide() {
-    const n = stageNo(), s = STAGES[n], next = STAGES[n + 1];
-    const goal = vics().some(([k]) => k === S.goal) ? VICTORY[S.goal] : null;
+    const cur = stageNo(), n = synced() ? peek ?? cur : cur, s = STAGES[n], next = STAGES[n + 1];
+    const key = goalKey(), goal = VICTORY[key], own = key && key === S.goal;
     const list = s.todo.map(by).map(([t, w, a], i) => [s.id + '-' + i, t, w, S.auto && game && a?.(game)]);
-    if (s.phase && goal) goal.tasks[s.phase].forEach((t, i) => list.push([s.id + '-' + S.goal + i, ...t]));
+    if (s.phase && goal) goal.tasks[s.phase].forEach((t, i) => list.push([s.id + '-' + key + i, ...t]));
     const until = next ? `${startOf(s)}~${startOf(next) - 1}턴` : `${startOf(s)}턴부터`;
     return `<div class="cols"><section>
-      <h2>${by(s.name)}</h2><p class="lead">${until}에 할 일이에요. 이것만 해도 충분해요.</p>
-      <div class="stages">${STAGES.map((x, i) => `<button type="button" data-go="${startOf(x)}" class="${i < n ? 'past' : i === n ? 'now' : ''}" aria-label="${by(x.name)}, ${startOf(x)}턴으로 가기" title="${by(x.name)}"></button>`).join('')}</div>
+      <h2>${by(s.name)}</h2><p class="lead">${until}에 할 일이에요. 이것만 해도 충분해요.</p>${n === cur ? '' : `<p class="tip">${n > cur ? '아직 안 온 시기를 미리' : '지나간 시기를 다시'} 보고 있어요. <button type="button" data-act="nowstage">지금 시기로</button></p>`}
+      <div class="stages">${STAGES.map((x, i) => `<button type="button" data-go="${startOf(x)}" class="${i < n ? 'past' : i === n ? 'now' : ''}" data-i="${i}" aria-label="${by(x.name)}, ${startOf(x)}턴부터${synced() ? ' 미리 보기' : '로 가기'}" title="${by(x.name)}"></button>`).join('')}</div>
       <ul class="todo">${list.map(([id, t, w, a]) => `<li><label><input type="checkbox" id="t-${id}" data-done="${id}" ${S.done[id] || a ? 'checked' : ''}><span><b>${nm(t)}${a ? ' <small>자동 확인</small>' : ''}</b><span>${easy(w)}</span></span></label></li>`).join('')}</ul>
       ${s.phase && !goal ? `<p style="margin-top:18px"><a class="btn" href="#victory">승리 방향을 정하면 할 일이 더 나와요</a></p>` : ''}
-    </section><div>
+    </section><div>${matchBox()}
       <div class="side"><h3>이 시기가 끝날 때 목표</h3><dl>${Object.entries(s.goal).map(([k, v]) => `<dt>${nm(k)}</dt><dd>${nm(v)}${k === '도시' && game?.cities ? ` <small>(지금 ${+game.cities}개)</small>` : ''}</dd>`).join('')}</dl></div>
-      <div class="side">${goal ? `<h3>노리는 승리: ${goal.name}</h3><p>${goal.need[S.ed]}</p><a href="#victory">바꾸기</a>` : `<h3>아직 승리를 안 정했어요</h3><p>${s.phase ? '이제 하나로 모을 때예요. 질문 몇 개만 누르면 추천해 드려요.' : tt('{100}턴쯤까지는 안 정해도 괜찮아요. 지금은 도시를 늘리는 게 먼저예요.')}</p><a href="#victory">추천받아 보기</a>`}</div>
+      <div class="side">${goal ? `<h3>${own ? '노리는 승리' : '추천하는 승리'}: ${goal.name}</h3><p>${goal.need[S.ed]}</p>${own ? '' : `<p>${nm(rank()[0].because)} 내 문명과 땅을 보고 저절로 골랐어요.</p>`}<a href="#victory">${own ? '바꾸기' : '다른 승리 보기'}</a>` : `<h3>아직 승리를 안 정했어요</h3><p>${s.phase ? '이제 하나로 모을 때예요. 질문 몇 개만 누르면 추천해 드려요.' : tt('{100}턴쯤까지는 안 정해도 괜찮아요. 지금은 도시를 늘리는 게 먼저예요.')}</p><a href="#victory">추천받아 보기</a>`}</div>
       <div class="side"><h3>${LEVELS[S.diff][0]} 난이도라면</h3><p>${LEVEL_TIPS[level()].what} ${easy(LEVEL_TIPS[level()][s.phase ? 'late' : 'early'])}</p><a href="#setup">난이도와 속도 바꾸기</a></div>
       <div class="side"><h3>${josa(civName(), '이', '가')} 좋은 점</h3>${perks() ? `<dl class="perks" style="display:block">${perks().map(([a, b]) => `<dt>${nm(a)}</dt><dd>${nm(b)}</dd>`).join('')}</dl>` : `<p class="perks">${tt('이 문명만의 설명은 아직 없어요. 게임 안 [문명 백과|Civilopedia]에서 볼 수 있어요. 여기 할 일은 어느 문명이든 똑같이 통해요.')}</p>`}</div>
     </div></div>`;
@@ -168,7 +234,7 @@
     if (a.near === 1) S.ans.near = 2;
   }
   function first() {
-    const p = plan(S.start, level(), S.civ), say = x => tt(typeof x === 'function' ? x(p) : x), n = Math.min(S.step, STEPS.length), x = STEPS[n];
+    const p = plan(S.start, level(), S.civ, rules()), say = x => tt(typeof x === 'function' ? x(p) : x), n = Math.min(S.step, STEPS.length), x = STEPS[n];
     const now = !game?.cities && landNow?.settle[0]; if (now) p.where = now.t + '.'; // 땅을 직접 봤으면 그 추천을 그대로 써요
     const known = START.water && ['water', 'land', 'res', 'mtn'].filter(k => S.start[k] != null).length;
     const groups = [...new Set(STEPS.map(s => s.when))];
@@ -182,25 +248,25 @@
         <div class="row"><button type="button" class="main" data-step-go="${n + 1}">${n === STEPS.length - 1 ? '길잡이로 넘어가기' : '했어요, 다음'}</button>${n ? `<button type="button" data-step-go="${n - 1}">이전</button>` : ''}</div></div>`
       : `<div class="step"><h2>${tt('첫 {30}턴을 끝냈어요')}</h2><p class="lead">이제 길잡이를 따라 도시를 늘리면 돼요.</p><div class="row" style="margin-top:16px"><a class="btn" href="#guide">길잡이 보기</a><button type="button" data-step-go="0">처음부터 다시 보기</button></div></div>`}
       <div class="all">${groups.map(g => `<h3>${tt(g)}</h3><ol>${STEPS.map((s, i) => [s, i]).filter(([s]) => s.when === g).map(([s, i]) => `<li class="${i < n ? 'did' : i === n ? 'cur' : ''}"><button type="button" data-step-go="${i}">${nm(say(s.t))}</button></li>`).join('')}</ol>`).join('')}</div>
-    </section><div>
+    </section><div>${matchBox()}
       <div class="side"><h3>내 땅에 맞춘 순서</h3>${known ? '' : '<p>"내 땅 살펴보고 고르기"에서 고르면 여기가 내 땅에 맞게 바뀌어요. 지금은 기본 순서예요.</p>'}
         <dl class="order"><dt>생산</dt><dd>${nm(p.build.join(' → '), true)}</dd><dt>연구</dt><dd>${p.tech.join(' → ')}</dd></dl>
         ${p.warn.map(w => `<p class="tip">${easy(w)}</p>`).join('')}</div>
       <div class="side road"><h3>어디서 시작해도 가는 길은 같아요</h3><ol>
         <li class="${n < STEPS.length ? 'cur' : 'did'}"><b>${tt('1~{30}턴')}</b> 내 땅에 맞게 자리 잡기</li><li><b>${tt('{31}~{100}턴')}</b> 도시를 5~7개로 늘리기. 어느 땅이든 같아요.</li><li><b>${tt('{100}턴쯤')}</b> 그때 제일 유리한 승리 고르기</li></ol>
-        ${known ? `<p>지금 땅만 보면 <b>${rank()[0].v.name}</b>가 잘 맞아요. 나중에 바뀌어도 괜찮아요.</p>` : ''}</div>
+        ${known ? `<p>지금은 <b>${rank()[0]?.v.name || '점수 승리'}</b>가 잘 맞아요. 나중에 바뀌어도 괜찮아요.</p>` : ''}</div>
     </div></div>`;
   }
 
   // ── 승리 추천 ──
   function rank() {
-    const late = S.turn / rate() > 100;
+    const old = age() > 100;
     return vics().map(([k, v]) => {
-      const [base, because] = CIVS[S.civ]?.vic[k] || BASE_VIC[k];
+      const [base, because] = CIVS[S.civ]?.vic?.[k] || BASE_VIC[k];
       let p = 4 + base; const why = []; let off = '';
       QUESTIONS.forEach(x => { const o = x.opts[S.ans[x.id]]; if (!o) return; const d = o[1][k] || 0; p += d; if (d && o[2]) why.push(o[2]); });
       if (k === 'rel' && S.ans.rel === 2) off = '내 종교가 없으면 할 수 없어요';
-      if (k === 'rel' && late && S.ans.rel === 1) { p -= 3; why.push('이 시기엔 종교를 만들 자리가 거의 안 남아 있어요'); }
+      if (k === 'rel' && old && S.ans.rel === 1) { p -= 3; why.push('이 시기엔 종교를 만들 자리가 거의 안 남아 있어요'); }
       if (k === 'dom') {
         if (S.speed === 'online' || S.speed === 'quick') { p -= 1; why.push('속도가 빨라서 군대가 도착하기 전에 시대가 바뀌기 쉬워요'); }
         if (S.speed === 'epic' || S.speed === 'marathon') { p += 1; why.push('속도가 느려서 강한 유닛을 오래 쓸 수 있어요'); }
@@ -216,7 +282,7 @@
       ${QUESTIONS.map(x => `<fieldset><legend>${x.q}</legend>${x.hint ? `<p class="hint">${x.hint}</p>` : ''}<div class="opts">${x.opts.map((o, i) => `<button type="button" id="a-${x.id}-${i}" data-ans="${x.id}" data-i="${i}" aria-pressed="${S.ans[x.id] === i}">${o[0]}</button>`).join('')}</div></fieldset>`).join('')}
     </section><section>
       <h2>추천 순위</h2><p class="lead">${cnt ? `${cnt}개 답을 반영했어요.` : '아직은 내 문명의 기본 성향만 본 순위예요.'}</p>
-      <ol class="rank">${r.map((x, i) => `<li class="${x.off ? 'off' : ''}"><div class="top"><span>${x.v.name}</span><span>${x.off ? '불가' : i === 0 ? '추천' : x.p >= 7 ? '좋음' : x.p >= 4 ? '가능' : '비추천'}</span></div>
+      ${r.length ? '' : '<p>이 판은 점수 승리만 있어요. 마지막 턴에 점수가 제일 높으면 이겨요. 도시, 특수지구, 불가사의를 늘려요.</p>'}<ol class="rank">${r.map((x, i) => `<li class="${x.off ? 'off' : ''}"><div class="top"><span>${x.v.name}</span><span>${x.off ? '불가' : i === 0 ? '추천' : x.p >= 7 ? '좋음' : x.p >= 4 ? '가능' : '비추천'}</span></div>
         <div class="bar"><i style="width:${x.off ? 0 : Math.max(4, Math.min(100, x.p / 15 * 100))}%;background:${x.v.color}"></i></div>
         <p>${x.off || nm((x.why.length ? x.why.join('. ') + '. ' : '') + x.because)}</p>
         <p>이기는 법: ${x.v.need[S.ed]}</p>
@@ -248,31 +314,35 @@
   const pick = (id, obj, v) => `<select id="${id}">${Object.entries(obj).map(([k, n]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${Array.isArray(n) ? n[0] : n}</option>`).join('')}</select>`;
   const civs = () => Object.fromEntries(Object.entries({ ...(CIV_NAMES[S.civ] ? {} : { [S.civ]: ['목록에 없는 문명'] }), ...CIV_NAMES }).map(([k, [ko, en]]) => [k, S.lang === 'en' && en ? `${ko} (${en})` : ko]));
   const setup = () => `<h2>판 설정</h2><p class="lead">${landNow ? '게임에서 읽어서 저절로 맞췄어요.' : '게임을 시작할 때 고른 것과 똑같이 맞춰 주세요.'}</p>
-    <div class="field"><label for="civ">내 문명</label>${pick('civ', civs(), S.civ)}<p class="hint">전용 설명은 지금 로마와 그란 콜롬비아에만 있어요. 나머지는 어느 문명에나 맞는 안내가 나와요.</p></div>
+    <div class="field"><label for="civ">내 문명</label>${pick('civ', civs(), S.civ)}<p class="hint">문명마다 좋은 점과 어울리는 승리가 달라져요.</p></div>
     <div class="field"><label for="lang">게임 언어</label>${pick('lang', { en: '영어 (영어 이름도 같이 보기)', ko: '한국어 (한글만 보기)' }, S.lang)}</div>
     <div class="field"><label for="ed">게임 버전</label>${pick('ed', ED, S.ed)}<p class="hint">확장팩이 없으면 기본판이에요. 외교 승리는 몰려드는 폭풍에만 있어요.</p></div>
     <div class="field"><label for="speed">게임 속도</label>${pick('speed', SPEED, S.speed)}<p class="hint">속도에 맞춰 길잡이의 턴 구간이 자동으로 바뀌어요.</p></div>
     <div class="field"><label for="diff">난이도</label>${pick('diff', LEVELS, S.diff)}<p class="hint">난이도가 높을수록 수비를 먼저 추천해요.</p></div>
+    <fieldset class="field"><legend>켜 둔 승리</legend><p class="hint">게임을 만들 때 끈 승리는 여기서도 꺼요. 추천에서 빠져요.</p>${Object.entries(VICTORY).filter(([, v]) => !v.only || v.only === S.ed).map(([k, v]) => `<label class="check"><input type="checkbox" id="v-${k}" data-vic="${k}" ${S.off.includes(k) ? '' : 'checked'}> ${v.name}</label>`).join('')}</fieldset>
     ${GAME ? `<div class="field"><label class="check"><input type="checkbox" id="auto" ${S.auto ? 'checked' : ''}> 게임 기록을 읽어서 자동으로 추천하기</label><p class="hint">내 문명과 내 도시 기록만 써요. 단축키: Ctrl+Shift+H 숨기기와 보이기, Ctrl+Shift+J 클릭 통과. 맥은 Ctrl 대신 Command예요.</p></div>${linkBox(true)}` : ''}
     <div class="field"><h3>첫 판 추천 설정</h3><p>로마(트라야누스), 난이도 족장 또는 대장군, 판게아 맵, 소형 크기, 보통 속도예요.</p></div>
     <div class="field"><h3>새 판 시작</h3><p class="hint">턴, 체크, 승리 선택과 답을 비워요. 메모는 남아요.</p>
-    <div class="row" style="margin-top:10px">${askReset ? '<button type="button" class="main" data-act="reset">네, 비울게요</button><button type="button" data-act="noreset">취소</button>' : '<button type="button" data-act="askreset">새 판 시작</button>'}</div></div>`;
+    <div class="row" style="margin-top:10px">${askReset ? '<button type="button" class="main" data-act="reset">네, 비울게요</button><button type="button" data-act="noreset">취소</button>' : '<button type="button" data-act="askreset">새 판 시작</button>'}</div></div>
+    <div class="field" id="patch"><h3>${PATCH.no}번째 패치 (${PATCH.version})</h3><ul>${PATCH.news.map(x => `<li>${x}</li>`).join('')}</ul></div>`;
 
   // ── 그리기와 누르기 ──
   // 내용이 그대로면 다시 그리지 않아요. 게임에서 소식이 자주 와도 화면이 안 깜빡여요.
-  const draw = soft => { shown = tab(); told = new Set(); const html = { first, guide, victory, cards, notes, setup }[tab()](); if (!soft || html !== drawn) view.innerHTML = html; drawn = html; };
+  const draw = soft => { shown = tab(); told = new Set(); const html = { first, guide, land: landTab, victory, cards, notes, setup }[tab()](); if (!soft || html !== drawn) view.innerHTML = html; drawn = html; };
   const redraw = id => { draw(); if (id) document.getElementById(id)?.focus({ preventScroll: true }); };
 
   document.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
+    if (d.zoom) { zoom(d.kind, d.zoom); document.getElementById(b.id)?.focus({ preventScroll: true }); return; }
     if (d.step) setTurn(S.turn === 1 && d.step === '10' ? 10 : S.turn + +d.step);
-    if (d.go) setTurn(+d.go);
+    if (d.go) { if (synced()) { peek = +d.i === stageNo() ? null : +d.i; redraw(); } else setTurn(+d.go); }
+    if (d.act === 'nowstage') { peek = null; redraw(); }
     if (d.w) { $('#word b').textContent = d.w + (S.lang === 'en' ? ` (${WORD[d.w][2]})` : ''); $('#word span').textContent = WORD[d.w][1]; $('#word').hidden = false; e.preventDefault(); }
     if (d.act === 'noword') $('#word').hidden = true;
     if (d.start) { const i = +d.i; if (S.start[d.start] === i) delete S.start[d.start]; else S.start[d.start] = i; landToVictory(); save(); redraw(b.id); }
     if (d.stepGo) {
       S.step = +d.stepGo; save();
-      if (S.step === STEPS.length) { if (S.turn < startOf(STAGES[2])) setTurn(startOf(STAGES[2])); location.hash = '#guide'; }
+      if (S.step === STEPS.length) { if (!synced() && S.turn < startOf(STAGES[2])) setTurn(startOf(STAGES[2])); location.hash = '#guide'; }
       else { redraw(); view.scrollIntoView({ block: 'start' }); }
     }
     if (d.ans) { const i = +d.i; if (S.ans[d.ans] === i) delete S.ans[d.ans]; else S.ans[d.ans] = i; save(); redraw(b.id); }
@@ -289,7 +359,36 @@
     if (d.mod === 'later') { S.link = 'no'; save(); live(); }
     else if (d.mod) { if (d.mod === 'install') S.link = ''; save(); askMod(d.mod); }
   });
-  const newGame = () => { S = { ...S, goal: '', done: {}, ans: {}, start: {}, step: 0 }; };
+
+  // ── 끌기 ── 지도를 잡으면 지도가, 다른 빈 곳을 잡으면 창이 움직여요
+  let hold = null;
+  const view_ = svg => { const b = svg.viewBox.baseVal, r = svg.getBoundingClientRect(); return { b, r, k: Math.max(b.width / r.width, b.height / r.height) }; };
+  document.addEventListener('pointerdown', e => {
+    if (e.button || e.target.closest('button,a,input,textarea,select,summary,label')) return;
+    const svg = e.target.closest('svg[data-map]');
+    if (svg) { const v = view_(svg); pan = { svg, kind: svg.dataset.map, x: e.clientX, y: e.clientY, x0: v.b.x, y0: v.b.y, k: v.k }; svg.setPointerCapture(e.pointerId); e.preventDefault(); return; }
+    if (!GAME?.drag || e.clientX >= document.documentElement.clientWidth - 12 && e.target.closest('body') && !e.target.closest('#win')) return; // 오른쪽 끝은 스크롤 막대
+    hold = { x: e.screenX, y: e.screenY, on: false, el: e.target, id: e.pointerId };
+  });
+  document.addEventListener('pointermove', e => {
+    if (pan) { const b = pan.svg.viewBox.baseVal; b.x = pan.x0 - (e.clientX - pan.x) * pan.k; b.y = pan.y0 - (e.clientY - pan.y) * pan.k; return; }
+    if (!hold) return;
+    if (!hold.on && Math.hypot(e.screenX - hold.x, e.screenY - hold.y) > 4) { hold.on = true; try { hold.el.setPointerCapture(hold.id); } catch { /* 이미 사라진 칸 */ } document.documentElement.classList.add('moving'); GAME.drag('start'); }
+    if (hold.on) GAME.drag('move');
+  });
+  const letGo = () => {
+    if (pan) { const { kind, svg } = pan, b = svg.viewBox.baseVal; eye[kind].x = b.x + b.width / 2; eye[kind].y = b.y + b.height / 2; pan = null; paint(kind); if (kind === 'land') live(); }
+    if (hold?.on) { GAME.drag('end'); document.documentElement.classList.remove('moving'); }
+    hold = null;
+  };
+  for (const n of ['pointerup', 'pointercancel']) document.addEventListener(n, letGo);
+  // 지도 탭에서는 휠로 확대해요. 추천 옆 작은 지도에서는 화면을 내려야 하니까 단추만 써요
+  document.addEventListener('wheel', e => {
+    const svg = e.target.closest?.('svg[data-map=land]'); if (!svg) return; e.preventDefault(); if (pan) return;
+    const { b, r, k } = view_(svg); zoom('land', e.deltaY > 0 ? 1.2 : 1 / 1.2, [b.x + b.width / 2 + (e.clientX - r.left - r.width / 2) * k, b.y + b.height / 2 + (e.clientY - r.top - r.height / 2) * k]);
+  }, { passive: false });
+  addEventListener('resize', () => { if (tab() === 'land') { eye.land.of = ''; draw(true); } });
+  const newGame = () => { S = { ...S, goal: '', done: {}, ans: {}, start: {}, step: 0, ...plain() }; };
   document.addEventListener('input', e => {
     const t = e.target;
     if (t.id === 'turn' && t.value) setTurn(+t.value);
@@ -301,6 +400,7 @@
     const t = e.target;
     if (['ed', 'speed', 'diff', 'civ', 'lang'].includes(t.id)) { S[t.id] = t.value; save(); top_(); redraw(t.id); live(); }
     if (t.id === 'turn') t.value = S.turn;
+    if (t.dataset.vic) { S.off = S.off.filter(k => k !== t.dataset.vic); if (!t.checked) S.off.push(t.dataset.vic); save(); redraw(t.id); }
     if (t.id === 'auto') { S.auto = t.checked; save(); sync(); }
   });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') $('#word').hidden = true; });
@@ -309,7 +409,8 @@
   // ── 게임과 연결 (오버레이 프로그램에서만) ──
   // csv: 게임이 턴마다 남기는 기록.  link: 게임 안 연결 모드가 바로바로 알려 주는 것.  game: 둘을 합친 것.
   function mix() {
-    if (!link?.on || !link.turn) return csv;
+    if (link && !link.on) return null; // 한 컴퓨터에서 번갈아 하는 판: 옆 사람 기록이 보이면 안 되니까 아무것도 안 봐요
+    if (!link?.turn) return csv;
     const same = csv?.civ === link.civ && Math.abs(csv.turn - link.turn) < 2, { cities, units } = link, n = {};
     const built = { ...(same ? csv.built : {}) }, mine = Object.values(link.plots).filter(q => q.o === 'm');
     for (const u of units) n['UNIT_' + u.type] = (n['UNIT_' + u.type] || 0) + 1;
@@ -320,7 +421,7 @@
     else if (past.turn !== link.turn) past = { civ: link.civ, turn: link.turn, before: past.now };
     past.now = link.civics.length;
     return {
-      civ: link.civ, speed: link.speed, turn: link.turn, cities: cities.length, pop: cities.reduce((a, c) => a + c.pop, 0), popTurns: 0, built, land: true,
+      civ: link.civ, speed: link.speed, turn: link.turn, age: link.turn - link.first + 1, cities: cities.length, pop: cities.reduce((a, c) => a + c.pop, 0), popTurns: 0, built, land: true,
       gold: link.gold == null ? null : Math.round(link.gold), goldPer: link.goldPer, improved: mine.filter(q => q.i).length, settlers: units.filter(u => u.founds).length,
       techs: link.techs.length, civics: link.civics.length, newTech: false, newCivic: past.now > past.before, known: link.techs, tech: link.tech, noTech: cities.length > 0 && !link.tech,
       making: cities.filter(c => c.making).map(c => ({ city: c.name, item: c.making, left: c.turns > 0 ? c.turns : null })), idle: cities.filter(c => !c.making),
@@ -331,20 +432,25 @@
   function sync() {
     const g = game = mix();
     if (g && S.auto) {
-      if (S.seen && S.seen !== g.civ || g.turn <= 2 && S.turn >= 10) newGame(); // 새 판을 시작했어요
+      if (S.seen && S.seen !== g.civ || (g.age ?? g.turn) <= 2 && S.turn - S.from > 2) newGame(); // 새 판을 시작했어요
+      if (S.turn !== g.turn) peek = null;
       S.seen = S.civ = g.civ; S.turn = g.turn;
       if (SPEED[g.speed]) S.speed = g.speed;
-      if (link?.on) { S.link = 'on'; if (LEVELS[link.diff]) S.diff = link.diff; if (ED[link.rules]) S.ed = link.rules; if (link.lang) S.lang = link.lang; }
+      if (link?.on) { S.link = 'on'; if (LEVELS[link.diff]) S.diff = link.diff; if (ED[link.rules]) S.ed = link.rules; if (link.lang) S.lang = link.lang;
+        S.mp = link.mp; S.last = link.last; S.from = link.first; S.calm = link.calm; S.modes = link.modes; S.era = link.era || 'ANCIENT';
+        S.off = link.vic ? Object.entries(VICTORY_KEYS).filter(([k]) => !link.vic.includes(k)).map(([, k]) => k) : [];
+      }
     }
     landNow = S.auto && g?.land ? lookAtLand(link, rate()) : null;
     if (g && S.auto) {
-      if (landNow) { S.start = landNow.start; landToVictory(); }
+      // 이웃이 가깝다는 건 한 번 알면 안 잊어요. 저장한 판을 불러오면 안개 속 도시는 다시 볼 때까지 안 보이거든요
+      if (landNow) { S.start = { ...landNow.start, ...(S.start.near === 0 ? { near: 0 } : {}) }; landToVictory(); }
       STEPS.forEach((x, i) => { if (x.auto?.(g)) S.step = Math.max(S.step, i + 1); });
       save(); top_();
-      if (['first', 'guide', 'setup'].includes(tab()) && !document.activeElement?.matches('select')) draw(true);
+      if (!pan && ['first', 'guide', 'land', 'setup'].includes(tab()) && !document.activeElement?.matches('select')) draw(true);
     }
-    document.documentElement.classList.toggle('auto', !!g && S.auto); // 턴이 저절로 맞으면 턴 버튼은 숨겨요
-    $('#link').textContent = !g ? '게임 기록을 기다리는 중' : !S.auto ? '자동 맞추기 꺼짐' : landNow ? '게임과 연결됨 · 땅도 보는 중' : '게임과 연결됨';
+    if (GAME) { document.documentElement.classList.toggle('synced', S.auto); document.documentElement.classList.toggle('waiting', S.auto && !g); }
+    $('#link').textContent = !g ? '문명 6을 기다리는 중' : !S.auto ? '자동 맞추기 꺼짐' : (landNow ? '게임과 연결됨 · 땅도 보는 중' : '게임과 연결됨') + (S.mp ? ' · 멀티' : '');
     live();
   }
 
@@ -355,7 +461,7 @@
     const off = `<button type="button" data-mod="remove">모드 빼기</button>`, on = (b = '켜기') => `<button type="button" class="main" data-mod="install">${b}</button>`;
     const box = (h, p, b = '') => `<div class="linkbox"><h3>${h}</h3>${p}${b ? `<div class="row">${b}</div>` : ''}</div>`;
     const how = `<ol><li>문명 6이 켜져 있으면 껐다가 다시 켜요.</li><li>${tt('첫 화면에서 [추가 콘텐츠|Additional Content] → [모드|Mods]를 열고 <b>One More Turn Link</b>를 켜요.')}</li><li>게임을 시작하면 여기에 추천이 저절로 떠요.</li></ol>`;
-    if (link && !link.on) return box('멀티플레이에서는 땅을 읽지 않아요', '<p>혼자 하는 게임에서만 켜져요.</p>', full && off);
+    if (link && !link.on) return box('번갈아 하는 판에서는 꺼져요', '<p>한 컴퓨터에서 돌아가며 하면 옆 사람 땅이 보일 수 있어서 안 읽어요. 혼자 하는 판과 온라인 멀티플레이에서는 켜져요.</p>', full && off);
     if (landNow && mod === 'none') return full ? box('모드를 뺐어요', '<p>문명 6을 껐다가 다시 켜면 땅 읽기가 꺼져요.</p>', on('다시 넣기')) : '';
     if (landNow) return full ? box('땅을 자동으로 보고 있어요', '<p>내가 밝힌 땅만 읽어요. 게임 규칙과 저장 파일은 안 바꿔요.</p>', off) : '';
     if (mod === 'never') return full ? box('이 맥에서는 땅 읽기가 안 돼요', '<p>애플 칩 맥의 문명 6은 모드가 적는 기록을 남기지 않아요. 나머지 추천은 그대로 쓸 수 있어요.</p>') : '';
@@ -370,23 +476,26 @@
   function live() {
     const here = ['first', 'guide'].includes(tab()), g = game; told = new Set();
     $('#linkbox').innerHTML = here && S.auto ? linkBox() : '';
-    const box = $('#live'); box.hidden = !g || !S.auto || !here; if (box.hidden) { box.innerHTML = ''; return; }
+    if (pan) return; // 지도를 끄는 동안에는 기다려요
+    const box = $('#live'); box.hidden = !g || !S.auto || !here; if (box.hidden) { box.innerHTML = liveHtml = ''; return; }
     let drew = false; // 지도는 제일 급한 것 하나에만 그려요
     const tip = x => { const map = !drew && x.map; drew ||= !!map; const say = f => f(esc(x.how.replace('{별}', map ? '그림의 별 자리예요. ' : ''))); return `<li><b>${nm(esc(x.t))}</b><span>${say(easy)}</span>${map ? landMap(map) : ''}<span class="soft">${easy(esc(x.why))}</span></li>`; };
     const html = `<h2>지금 추천 <small>${+g.turn}턴</small></h2>
-      <ol>${coach(g, { r: rate(), level: level(), p: plan(S.start, level(), S.civ), land: landNow }).map(tip).join('')}</ol>
-      <p class="now">${[...g.making.map(m => `${esc(cityName(m.city))}: ${nm(itemName(m.item))}${m.left ? ` ${m.left}턴` : ''}`), ...(g.cities ? [`인구 ${+g.pop}`] : []), ...(g.gold == null ? [] : [`골드 ${+g.gold} (${g.goldPer >= 0 ? '+' : ''}${+g.goldPer})`])].join(' · ')}</p>`;
-    if (html !== box.dataset.html) { box.innerHTML = html; box.dataset.html = html; }
+      <ol>${coach(g, { r: rate(), level: level(), p: plan(S.start, level(), S.civ, rules()), land: landNow, now: rules() }).map(tip).join('')}</ol>
+      <p class="now">${[...g.making.map(m => `${esc(cityName(m.city))}: ${nm(itemName(m.item))}${m.left ? ` ${m.left}턴` : ''}`), ...(g.cities ? [`인구 ${+g.pop}`] : []), ...(g.gold == null ? [] : [`골드 ${+g.gold} (${g.goldPer >= 0 ? '+' : ''}${+g.goldPer})`])].join(' · ')}</p>
+      <p class="fit" id="auto-set">${[civName(), LEVELS[S.diff][0].split(' (')[0], `${SPEED[S.speed][0]} 속도`, goalKey() ? `${S.goal === goalKey() ? '노리는' : '추천'} 승리: ${VICTORY[goalKey()].name}` : ''].filter(Boolean).join(' · ')}</p>`;
+    if (html !== liveHtml) { box.innerHTML = html; liveHtml = html; }
   }
 
   // ── 시작 ──
   document.documentElement.dataset.env = ENV.name;
   document.documentElement.classList.toggle('mini', mini);
+  document.documentElement.classList.toggle('ingame', !!GAME);
   if (ENV.name !== 'prod') {
     document.title = `[${ENV.label}] ${document.title}`;
     $('#envbar').hidden = false;
     $('#envbar').textContent = mini ? `${ENV.label} · 기록 따로 저장` : `${ENV.label} 화면이에요. 여기서 누른 건 실제 기록과 섞이지 않아요.`;
   }
-  if (GAME) { $('#win').hidden = false; sync(); GAME.onLand?.(x => { link = x; sync(); }); GAME.onGame(x => { csv = x; sync(); }); if (GAME.mod) askMod('state'); }
+  if (GAME) { $('#win').hidden = $('#landtab').hidden = false; sync(); GAME.onLand?.(x => { link = x; sync(); }); GAME.onGame(x => { csv = x; sync(); }); if (GAME.mod) askMod('state'); }
   top_(); draw();
 }

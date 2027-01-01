@@ -23,41 +23,43 @@ function nextBuild(g, p) {
   return p.build.find(ko => { const id = Object.keys(ITEMS).find(i => ITEMS[i] === ko); if (have[id] > 0) { have[id]--; return false; } return true; });
 }
 
-function coach(g, { r = 1, level = 'easy', p, land }) {
+function coach(g, { r = 1, level = 'easy', p, land, now = {} }) {
+  const turn = g.age ?? g.turn; // 시작한 지 몇 턴째인지. 늦은 시대에 시작하면 게임 속 턴 숫자와 달라요
   const out = [], put = x => x && out.push(x), add = (id, t, how, why) => out.push({ id, t, how, why }), has = i => g.built[i] || 0;
-  const tough = level === 'hard' || level === 'top', settler = g.making.find(m => m.item === 'UNIT_SETTLER');
+  const tough = level === 'hard' || level === 'top' || now.mp, settler = g.making.find(m => m.item === 'UNIT_SETTLER');
   const waiting = g.settlers ?? has('UNIT_SETTLER') - Math.max(0, g.cities - 1); // 나왔는데 아직 도시가 안 된 개척자
   const shooter = has('UNIT_SLINGER') + has('UNIT_ARCHER') || g.making.some(m => /SLINGER|ARCHER/.test(m.item));
 
   if (!g.cities) { if (land?.settle.length) put(land.settle[0]); else add('found', '첫 도시를 펴요', '개척자를 누르고 짙은 초록 칸에서 B를 눌러요. 3턴 안에 펴는 게 좋아요.', '도시가 없는 동안에는 아무것도 자라지 않아요.'); }
   const idle = g.idle?.[0];
   if (idle) {
-    const early = idle.capital && g.turn <= 60 * r ? nextBuild(g, p) : '', pick = early || (!p.rome && !idle.capital ? '기념비' : '');
+    const early = idle.capital && turn <= 60 * r && !now.late ? nextBuild(g, p) : '', pick = early || (!p.rome && !idle.capital ? '기념비' : '');
     add('idle', pick ? `${idle.name}에서 ${josa(pick, '을', '를')} 만들어요` : `${idle.name}에서 만들 걸 골라요`, `오른쪽 아래 [생산 선택|Choose Production]을 누르고 목록에서 ${pick ? josa(pick, '을', '를') : '특수지구나 건설자를'} 골라요.`,
       early ? p.buildWhy : pick ? '문화가 나와서 땅이 빨리 넓어지고 사회 제도도 빨라져요.' : '생산을 비워 두면 그만큼 손해예요.');
   }
   const next = g.known ? p.tech.find(t => !g.known.includes(techKey(t))) : p.tech[g.techs];
-  if (g.noTech && next) add('tech', `연구는 ${next}`, `오른쪽 아래 [연구 선택|Choose Research]을 누르고 ${josa(next.replace(/\(.*/, ''), '을', '를').replace(/^(.*)(을|를)$/, `${next}$2`)} 골라요.`, '내 땅에 있는 자원과 산을 보고 고른 순서예요.');
+  if (g.noTech && now.mixed) add('tech', '연구를 골라요', '오른쪽 아래 [연구 선택|Choose Research]을 누르고, 내 땅의 자원을 쓸 수 있게 해 주는 것부터 골라요.', '연구 순서가 섞인 판이라 지금 고를 수 있는 게 판마다 달라요.');
+  else if (g.noTech && next) add('tech', `연구는 ${next}`, `오른쪽 아래 [연구 선택|Choose Research]을 누르고 ${josa(next.replace(/\(.*/, ''), '을', '를').replace(/^(.*)(을|를)$/, `${next}$2`)} 골라요.`, '내 땅에 있는 자원과 산을 보고 고른 순서예요.');
   if (g.gold < 0 || g.goldPer < 0) add('gold', '골드가 줄고 있어요', '안 쓰는 유닛을 지우거나, 남는 사치 자원을 다른 문명에 팔아요.', `지금 ${g.gold}골드인데 턴마다 ${g.goldPer}씩 바뀌어요. 바닥나면 유닛이 사라져요.`);
   if (g.cities && waiting > 0) { if (land?.settle.length) put(land.settle[0]); else add('settle', '개척자가 기다리고 있어요', '첫 도시에서 4~6칸 떨어진 짙은 초록 칸으로 데려가서 도시를 펴요. 지킬 유닛도 같이 보내요.', '개척자를 세워 두면 그만큼 도시가 늦어져요.'); }
   if (g.newCivic) add('civic', g.civics === 1 ? '정책 카드를 꽂아요' : '정책 카드를 다시 봐요', g.civics === 1 ? 'F7을 눌러 규율(Discipline)과 도시 계획(Urban Planning)을 꽂아요.' : 'F7을 눌러 지금 만드는 것에 맞는 카드로 바꿔요.', '사회 제도를 막 끝내서 이번 턴에는 공짜로 바꿀 수 있어요.');
-  if (g.cities && !shooter && !idle && g.turn >= 10 * r) add('slinger', settler ? '개척자보다 투석병을 먼저 뽑는 걸 추천해요' : '투석병을 하나 뽑아요', settler ? '도시를 누르고 생산을 투석병으로 바꿔요. 개척자에 쌓은 생산력은 없어지지 않고 남아 있어요.' : '도시의 다음 생산으로 투석병을 골라요.', `이맘때부터 야만인이 늘어요. 전사가 개척자를 따라가면 도시를 지킬 유닛이 없어요.${tough ? ' 이 난이도에서는 이웃도 일찍 쳐들어올 수 있어요.' : ''}`);
+  if (g.cities && !shooter && !idle && !now.late && turn >= 10 * r && (!now.calm || tough)) add('slinger', settler ? '개척자보다 투석병을 먼저 뽑는 걸 추천해요' : '투석병을 하나 뽑아요', settler ? '도시를 누르고 생산을 투석병으로 바꿔요. 개척자에 쌓은 생산력은 없어지지 않고 남아 있어요.' : '도시의 다음 생산으로 투석병을 골라요.', `${now.calm ? '' : '이맘때부터 야만인이 늘어요. '}전사가 개척자를 따라가면 도시를 지킬 유닛이 없어요.${now.mp ? ' 사람은 AI보다 일찍 쳐들어올 수 있어요.' : tough ? ' 이 난이도에서는 이웃도 일찍 쳐들어올 수 있어요.' : ''}`);
   if (g.cities) put(land?.build);
-  if (g.turn <= 50 * r) put(land?.hut);
+  if (turn <= 50 * r) put(land?.hut);
   if (settler && !(waiting > 0)) { if (land?.plan) put(land.plan); else add('soon', settler.left ? `개척자가 약 ${settler.left}턴 뒤에 나와요` : '개척자를 만드는 중이에요', '정찰병이 밝힌 곳에서 강 옆 짙은 초록 칸을 미리 골라 둬요. 첫 도시에서 4~6칸 거리가 좋아요.', '자리를 정해 두면 나오자마자 움직일 수 있어요.'); }
   if (g.cities && !g.improved && !has('UNIT_BUILDER') && !g.making.some(m => m.item === 'UNIT_BUILDER')) {
     const price = Math.round(200 * r);
     if (g.gold >= price) add('buy', '골드로 건설자를 사요', `도시를 누르고 골드로 사기에서 건설자를 골라요. 약 ${price}골드예요.`, `지금 ${g.gold}골드가 있어요. 땅을 세 칸 개발하면 식량과 생산력이 바로 늘어요.`);
-    else if (g.turn >= 15 * r && !idle) add('builder', '건설자를 뽑아요', '다음 생산으로 건설자를 골라요. 사치 자원부터 개발해요.', '아직 개발한 땅이 없어요. 세 칸을 개발하면 장인 정신 연구도 빨라져요.');
+    else if (turn >= 15 * r && !idle) add('builder', '건설자를 뽑아요', '다음 생산으로 건설자를 골라요. 사치 자원부터 개발해요.', '아직 개발한 땅이 없어요. 세 칸을 개발하면 장인 정신 연구도 빨라져요.');
   }
   if (!land && has('UNIT_BUILDER') && g.improved < 3) add('improve', `땅을 ${3 - g.improved}칸 더 개발해요`, '건설자를 자원이 있는 칸으로 보내고 오른쪽 아래 시설 버튼을 눌러요.', '세 칸을 채우면 장인 정신(Craftsmanship) 연구가 확 당겨져요.');
-  if (!g.known && g.newTech && next) add('tech', '다음 연구를 골라요', `추천 순서로는 ${next} 차례예요. 이미 했다면 그다음 걸 골라요.`, '기술 하나를 막 끝냈어요.');
+  if (!g.known && g.newTech && next && !now.mixed) add('tech', '다음 연구를 골라요', `추천 순서로는 ${next} 차례예요. 이미 했다면 그다음 걸 골라요.`, '기술 하나를 막 끝냈어요.');
   if (g.full?.length) add('full', `${g.full[0].name}에 집이 모자라요`, p.rome ? '곡창이나 농장을 지어요. 공학(Engineering)을 연구했으면 목욕탕이 제일 좋아요.' : '곡창이나 농장을 지어요. 공학(Engineering)을 연구했으면 송수로도 좋아요.', `인구가 ${g.full[0].pop}인데 주거공간이 ${Math.floor(g.full[0].housing)}이라 더 늘기 어려워요.`);
   else if (!g.full && (g.cities === 1 && g.popTurns >= 20 * r || g.cities > 1 && g.popTurns >= 15 * r)) add('pop', '인구가 한동안 그대로예요', '도시를 눌러 주거공간을 봐요. 인구와 비슷하면 곡창이나 농장을 지어요.', `${g.popTurns}턴째 인구가 ${g.pop}이에요.`);
   if (g.sad?.length) add('sad', `${g.sad[0].name} 사람들이 불만이에요`, '아직 없는 종류의 사치 자원을 개발하거나, 남는 사치 자원을 다른 문명 것과 바꿔요.', `쾌적도가 ${Math.abs(g.sad[0].amenity)}만큼 모자라요. 그러면 성장과 생산이 느려져요.`);
-  const want = [[100, 5], [60, 3], [30, 2]].find(([t]) => g.turn > t * r);
+  const want = [[100, 5], [60, 3], [30, 2]].find(([t]) => turn > t * r);
   if (want && g.cities < want[1] && !settler && !(waiting > 0)) add('more', '개척자를 하나 더 뽑아요', '생산력이 제일 좋은 도시에서 개척자를 골라요.', `이때쯤 도시가 ${want[1]}개면 좋은데 지금 ${g.cities}개예요. ${p.rome ? '로마는 새 도시마다 기념비가 공짜예요.' : '도시가 많을수록 강해져요.'}`);
-  if (g.turn > 50 * r && !Object.keys(g.built).some(i => /^DISTRICT/.test(i)) && !g.making.some(m => /^DISTRICT/.test(m.item))) add('campus', '첫 특수지구를 지어요', '문자(Writing)를 연구했다면 도시에서 캠퍼스를 골라요. 산 옆에 숫자가 큰 칸이 좋아요.', '특수지구는 늦게 지을수록 비싸져요.');
+  if (turn > 50 * r && !Object.keys(g.built).some(i => /^DISTRICT/.test(i)) && !g.making.some(m => /^DISTRICT/.test(m.item))) add('campus', '첫 특수지구를 지어요', '문자(Writing)를 연구했다면 도시에서 캠퍼스를 골라요. 산 옆에 숫자가 큰 칸이 좋아요.', '특수지구는 늦게 지을수록 비싸져요.');
   if (!out.length) add('ok', '지금 순조로워요', '하던 대로 생산과 연구를 이어 가요. 오른쪽 아래 둥근 버튼이 시키는 일만 해도 돼요.', '급하게 손볼 곳이 안 보여요.');
   return out.slice(0, 3);
 }
