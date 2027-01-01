@@ -15,8 +15,8 @@ const START = {
     ['가까워요', '우리 도시에서 10칸 안쪽'], ['멀거나 못 만났어요', '']] },
 };
 
-// level: easy, even, hard, top (data/level.js 참고)
-function plan(a, level = 'easy') {
+// level: easy, even, hard, top (data/level.js 참고)  civ: 문명 (data/civs.js 참고)
+function plan(a, level = 'easy', civ = 'ROME') {
   const M = '채광(Mining)', A = '목축업(Animal Husbandry)', B = '궁술(Archery)', P = '도예(Pottery)', W = '문자(Writing)', I = '관개(Irrigation)', S = '항해술(Sailing)';
   const bad = a.land === 2, dry = a.water === 2;
   const where = [
@@ -43,33 +43,33 @@ function plan(a, level = 'easy') {
   const first = [[M], [A], [P, I], [S], [M]][a.res] || [M];
   const tech = [...new Set([...first, ...(a.mtn === 0 ? [M, P, W, A, B] : [M, A, B, P, W])])].slice(0, 5);
   const warn = [];
-  if (dry) warn.push('물이 없는 도시는 인구가 금방 멈춰요. 나중에 목욕탕을 제일 먼저 지을 도시예요.');
-  if (bad && a.water !== 0) warn.push('첫 판치고 어려운 땅이에요. Esc를 누르고 "다시 시작"을 고르면 설정은 그대로 두고 지도만 새로 나와요. 연습이니까 다시 뽑아도 괜찮아요.');
+  if (dry) warn.push(`물이 없는 도시는 인구가 금방 멈춰요. 나중에 ${civ === 'ROME' ? '목욕탕을' : '송수로를'} 제일 먼저 지을 도시예요.`);
+  if (bad && a.water !== 0) warn.push('첫 판치고 어려운 땅이에요. Esc를 누르고 [다시 시작|Restart]을 고르면 설정은 그대로 두고 지도만 새로 나와요. 연습이니까 다시 뽑아도 괜찮아요.');
   else if (bad) warn.push('첫 도시가 조금 약해도 괜찮아요. 두 번째 도시를 좋은 땅에 펴면 금방 따라잡아요.');
   if (a.near === 0) warn.push('이웃이 가까우면 먼저 공격받을 수 있어요. 투석병을 한 기 더 뽑고, 두 번째 도시는 이웃 쪽에 펴서 땅을 먼저 차지해요.');
   if (a.near === 1) warn.push('이웃이 멀면 땅이 넉넉해요. 군대를 늘리기보다 개척자를 하나 더 뽑아요.');
-  return { where, build, buildWhy, tech, warn, bad };
+  return { where, build, buildWhy, tech, warn, bad, rome: civ === 'ROME' };
 }
 
 // auto: 게임 기록에서 이게 보이면 그 단계까지는 끝난 걸로 쳐요 (오버레이에서만)
-// t, how, why 는 글이거나, 고른 땅(p)에 따라 바뀌는 글이에요.
+// t, how, why 는 글이거나, 고른 땅(p)에 따라 바뀌는 글이에요. [다음 턴|Next Turn] 은 게임 언어가 영어일 때 영어 이름도 같이 보여요.
 const STEPS = [
-  { id: 'new', when: '게임 켜기', t: '새 게임 만들기', spot: 'mid', how: '첫 화면에서 싱글 플레이 → 게임 생성(Create Game)을 눌러요.', why: '"지금 플레이"를 누르면 문명이 마음대로 정해져요. 로마를 고르려면 게임 생성이어야 해요.' },
-  { id: 'set', auto: g => g.turn >= 1, when: '게임 켜기', t: '로마 고르고 시작하기', spot: 'mid', pickers: true, how: '지도자는 로마의 트라야누스, 지도는 판게아, 크기는 소형이 편해요. 속도와 난이도는 원하는 대로 고르고, 아래에도 똑같이 맞춰 주세요.', why: '속도에 따라 안내의 턴 숫자가, 난이도에 따라 추천이 달라져요. 처음이라면 보통 속도에 족장을 추천해요.' },
+  { id: 'new', when: '게임 켜기', t: '새 게임 만들기', spot: 'mid', how: '첫 화면에서 [싱글 플레이|Single Player] → [게임 생성|Create Game]을 눌러요.', why: '[지금 플레이|Play Now]를 누르면 문명이 마음대로 정해져요. 직접 고르려면 게임 생성이어야 해요.' },
+  { id: 'set', auto: g => g.turn >= 1, when: '게임 켜기', t: '문명 고르고 시작하기', spot: 'mid', pickers: true, how: '처음이라면 [로마|Rome]의 [트라야누스|Trajan]가 제일 쉬워요. 다른 문명을 골라도 괜찮아요. 지도는 [판게아|Pangaea], 크기는 [소형|Small]이 편해요. 아래에도 똑같이 맞춰 주세요.', why: '속도에 따라 안내의 턴 숫자가, 난이도에 따라 추천이 달라져요. 처음이라면 보통 속도에 족장을 추천해요.' },
   { id: 'icon', when: '게임 켜기', t: '땅에 숫자 그림 켜기', spot: 'bl', how: '키보드 Y를 눌러요. 작은 지도 바로 위의 지도 옵션에서도 켤 수 있어요.', why: '칸마다 식량과 생산력이 얼마나 나오는지 보여요. 어디가 좋은 땅인지 한눈에 알 수 있어요.' },
-  { id: 'land', when: '1턴', t: '내 땅 살펴보고 고르기', spot: 'mid', ask: ['water', 'land', 'res', 'mtn'], how: '아직 아무것도 움직이지 말고, 보이는 대로 아래에서 골라요. 고르는 대로 다음 안내가 바뀌어요.', why: '시작 땅은 판마다 달라요. 대신 봐야 할 건 늘 이 네 가지예요.' },
-  { id: 'city', auto: g => g.cities >= 1, when: '1턴', t: '첫 도시 펴기', spot: 'br', how: p => p.where + ' 개척자를 누르고 오른쪽 아래의 도시 건설 버튼이나 B를 눌러요.', why: '도시가 있어야 모든 게 시작돼요. 좋은 자리를 찾더라도 3턴은 넘기지 마세요.' },
-  { id: 'prod', auto: g => g.making.length || Object.keys(g.built).length, when: '1턴', t: p => `생산은 ${p.build[0]}부터`, spot: 'br', how: p => `오른쪽 아래 큰 둥근 버튼이 "생산 선택"으로 바뀌어요. 누르고 목록에서 ${p.build[0]}을 골라요.`, why: '지도를 빨리 밝혀야 좋은 땅과 이웃을 먼저 알 수 있어요.' },
-  { id: 'tech', when: '1턴', t: p => `연구는 ${p.tech[0]}부터`, spot: 'tl', how: p => `둥근 버튼을 한 번 더 누르면 왼쪽에 연구 목록이 열려요. ${p.tech[0]}을 골라요.`, why: p => `내 땅에 있는 자원을 쓸 수 있게 해 주는 기술이에요. 그다음은 ${p.tech.slice(1, 4).join(', ')} 순서예요.` },
+  { id: 'land', when: '1턴', auto: g => g.land, t: '내 땅 살펴보고 고르기', spot: 'mid', ask: ['water', 'land', 'res', 'mtn'], how: '아직 아무것도 움직이지 말고, 보이는 대로 아래에서 골라요. 고르는 대로 다음 안내가 바뀌어요.', why: '시작 땅은 판마다 달라요. 대신 봐야 할 건 늘 이 네 가지예요.' },
+  { id: 'city', auto: g => g.cities >= 1, when: '1턴', t: '첫 도시 펴기', spot: 'br', how: p => p.where + ' 개척자를 누르고 오른쪽 아래의 [도시 건설|Found City] 버튼이나 B를 눌러요.', why: '도시가 있어야 모든 게 시작돼요. 좋은 자리를 찾더라도 3턴은 넘기지 마세요.' },
+  { id: 'prod', auto: g => g.making.length || Object.keys(g.built).length, when: '1턴', t: p => `생산은 ${p.build[0]}부터`, spot: 'br', how: p => `오른쪽 아래 큰 둥근 버튼이 [생산 선택|Choose Production]으로 바뀌어요. 누르고 목록에서 ${p.build[0]}을 골라요.`, why: '지도를 빨리 밝혀야 좋은 땅과 이웃을 먼저 알 수 있어요.' },
+  { id: 'tech', auto: g => g.tech, when: '1턴', t: p => `연구는 ${p.tech[0]}부터`, spot: 'tl', how: p => `둥근 버튼이 [연구 선택|Choose Research]으로 바뀌면 눌러요. 왼쪽에 열리는 목록에서 ${p.tech[0]}을 골라요.`, why: p => `내 땅에 있는 자원을 쓸 수 있게 해 주는 기술이에요. 그다음은 ${p.tech.slice(1, 4).join(', ')} 순서예요.` },
   { id: 'war', when: '1턴', t: '전사로 도시 주변 보기', spot: 'mid', how: '전사를 누르고, 가고 싶은 칸을 오른쪽 클릭해요. 도시에서 두세 칸 거리로 한 바퀴 돌아요.', why: '전사는 지금 도시를 지키는 유일한 유닛이에요. 멀리 보내지 마세요.' },
-  { id: 'next', auto: g => g.turn >= 2, when: '1턴', t: '다음 턴 누르기', spot: 'br', how: '둥근 버튼이 "다음 턴"으로 바뀌면 누르거나 Enter를 쳐요.', why: '이 버튼이 늘 지금 할 일을 알려 줘요. 막히면 이 버튼부터 누르세요. 해야 할 곳으로 화면이 알아서 가요.' },
-  { id: 'scout', auto: g => g.built.UNIT_SCOUT, when: '2~{10}턴', t: '정찰병은 자동으로 보내기', spot: 'br', how: '정찰병이 나오면 누르고 E를 쳐요. 자동 탐험이에요.', why: '직접 움직이는 게 조금 더 좋지만, 첫 판엔 신경 쓸 일이 많으니 맡겨도 돼요.' },
+  { id: 'next', auto: g => g.turn >= 2, when: '1턴', t: '다음 턴 누르기', spot: 'br', how: '둥근 버튼이 [다음 턴|Next Turn]으로 바뀌면 누르거나 Enter를 쳐요.', why: '이 버튼이 늘 지금 할 일을 알려 줘요. 막히면 이 버튼부터 누르세요. 해야 할 곳으로 화면이 알아서 가요.' },
+  { id: 'scout', auto: g => g.built.UNIT_SCOUT, when: '2~{10}턴', t: '정찰병은 자동으로 보내기', spot: 'br', how: '정찰병이 나오면 누르고 E를 쳐요. [자동 탐험|Explore]이에요.', why: '직접 움직이는 게 조금 더 좋지만, 첫 판엔 신경 쓸 일이 많으니 맡겨도 돼요.' },
   { id: 'prod2', auto: g => g.built.UNIT_SCOUT && g.making.length, when: '2~{10}턴', t: p => `다음 생산은 ${p.build[1]}`, spot: 'br', how: p => `생산이 끝날 때마다 이 순서로 골라요: ${p.build.join(' → ')}.`, why: p => p.buildWhy },
   { id: 'hut', when: '2~{10}턴', t: '부족 마을에 들어가기', spot: 'mid', how: '작은 오두막 그림이 있는 칸에 유닛을 보내요. 들어가기만 하면 돼요.', why: '골드, 유닛, 연구 같은 선물을 하나 줘요. 먼저 도착한 문명만 받아요.' },
   { id: 'meet', when: '2~{10}턴', t: '다른 나라를 만나면 인사하기', spot: 'tr', how: '처음 만나면 창이 떠요. 골드가 25 있으면 오른쪽 위 지도자 얼굴을 눌러 대표단을 보내요.', why: '첫인상이 좋으면 초반에 공격받을 일이 줄어요. 도시국가는 제일 먼저 만나면 사절을 공짜로 줘요.' },
   { id: 'card', when: '2~{10}턴', t: '정책 카드 두 장 꽂기', spot: 'tl', how: '법전(Code of Laws)이 끝나면 정부 화면이 열려요. F7로도 열 수 있어요. 규율(Discipline)과 도시 계획(Urban Planning)을 빈칸에 끌어다 놓고 확정해요.', why: '야만인과 싸울 때 세지고, 모든 도시의 생산력이 1씩 올라요. 다음 사회 제도는 장인 정신(Craftsmanship)을 골라요.' },
   { id: 'barb', when: '{11}~{30}턴', t: '도시에 지킬 유닛 남겨 두기', spot: 'mid', how: '투석병을 도시에 두고 F를 눌러 방어 태세로 세워요. 야만인 정찰병이 보이면 바로 쫓아내요.', why: '{11}턴쯤부터 야만인이 늘어요. 도시가 비어 있으면 건설자와 개척자를 빼앗겨요.' },
-  { id: 'settle', auto: g => g.cities >= 2, when: '{11}~{30}턴', t: '개척자로 두 번째 도시 펴기', spot: 'mid', how: '개척자가 나오면 전사와 같이 움직여요. 첫 도시에서 4~6칸 떨어진 짙은 초록 칸에 펴요.', why: p => '개척자는 혼자 다니면 야만인에게 잡혀가요. ' + (p.bad ? '첫 땅이 약했다면 이 도시가 진짜 중심이 돼요.' : '로마는 새 도시마다 기념비가 공짜라서 빨리 펼수록 이득이에요.') },
+  { id: 'settle', auto: g => g.cities >= 2, when: '{11}~{30}턴', t: '개척자로 두 번째 도시 펴기', spot: 'mid', how: '개척자가 나오면 전사와 같이 움직여요. 첫 도시에서 4~6칸 떨어진 짙은 초록 칸에 펴요.', why: p => '개척자는 혼자 다니면 야만인에게 잡혀가요. ' + (p.bad ? '첫 땅이 약했다면 이 도시가 진짜 중심이 돼요.' : p.rome ? '로마는 새 도시마다 기념비가 공짜라서 빨리 펼수록 이득이에요.' : '도시가 많을수록 강해지니 빨리 펼수록 이득이에요.') },
   { id: 'build', auto: g => g.improved >= 3, when: '{11}~{30}턴', t: '건설자로 땅 세 칸 개발하기', spot: 'br', how: '건설자를 자원이 있는 칸으로 옮기고, 오른쪽 아래에 뜨는 시설 버튼을 눌러요. 사치 자원이 먼저, 그다음 언덕엔 광산, 평지엔 농장이에요.', why: '건설자는 세 번 쓰면 사라져요. 세 칸을 개발하면 장인 정신 연구도 확 당겨져요.' },
   { id: 'nb', when: '{11}~{30}턴', t: '이웃이 가까운지 확인하기', spot: 'mid', ask: ['near'], how: '정찰병이 밝힌 지도를 보고 아래에서 골라요.', why: '이웃이 가까우면 지키는 쪽, 멀면 넓히는 쪽으로 다음 할 일이 달라져요.' },
   { id: 'check', when: '{30}턴', t: '{30}턴 점검', spot: 'mid', how: '도시 2개, 지키는 유닛 2기, 개발한 땅 3칸이 있으면 잘하고 있는 거예요. 하나쯤 모자라도 괜찮아요.', why: '이제부터는 어느 땅에서 시작했든 할 일이 비슷해요. 길잡이를 따라 도시를 늘리고, {100}턴쯤 제일 유리한 승리를 고르면 돼요.' },

@@ -5,10 +5,10 @@
 <meta http-equiv="Content-Security-Policy" content="connect-src 'none'; form-action 'none'">
 <meta name="robots" content="noindex">
 <title>한 턴 더</title>
-<meta name="claude:search" content="문명 6 초보를 위한 로마 길잡이 웹앱. 지금 턴을 맞추면 할 일 세 가지를 보여 주고, 질문 몇 개로 어울리는 승리를 추천하며, 막히는 상황별 해결 카드를 찾아볼 수 있다. 바다 위 육각형 지도와 붉은 턴 조절 막대가 특징이다. Civ 6 beginner companion, strategy guide.">
+<meta name="claude:search" content="문명 6 초보를 위한 길잡이 웹앱. 지금 턴을 맞추면 할 일 세 가지를 보여 주고, 질문 몇 개로 어울리는 승리를 추천하며, 막히는 상황별 해결 카드를 찾아볼 수 있다. 바다 위 육각형 지도와 붉은 턴 조절 막대가 특징이다. Civ 6 beginner companion, strategy guide.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Do+Hyeon&family=IBM+Plex+Sans+KR:wght@400;600;700&display=swap">
-<link rel="stylesheet" href="style.css?v=c6a3b4d">
+<link rel="stylesheet" href="style.css?v=acdac85">
 </head>
 <body>
 
@@ -25,7 +25,7 @@
   <a href="#setup">판 설정</a>
 </header>
 
-<div id="map" role="img" aria-label="이쯤이면 좋은 로마의 모습을 그린 육각형 지도"></div>
+<div id="map" role="img" aria-label="이쯤이면 좋은 내 나라의 모습을 그린 육각형 지도"></div>
 
 <div id="turnbar">
   <div class="in">
@@ -48,6 +48,7 @@
   <a href="#notes">메모</a>
 </nav>
 
+<div id="linkbox"></div>
 <section id="live" aria-live="polite" hidden></section>
 
 <main id="view"></main>
@@ -55,18 +56,20 @@
 <div id="word" role="status" hidden><p><b></b><span></span></p><button type="button" data-act="noword">닫기</button></div>
 
 <footer>
-  <p>이 앱은 공략집이에요. 내 화면에서 볼 수 있는 것만으로 추천하고, 다른 문명의 숨은 정보는 읽지 않아요. 승리를 보장하지도 않아요.</p>
+  <p>이 앱은 공략집이에요. 내 화면에서 볼 수 있는 것만으로 추천하고, 안 밝힌 땅이나 다른 문명의 숨은 정보는 쓰지 않아요. 승리를 보장하지도 않아요.</p>
   <p>혼자 쓰려고 만든 비공식 팬 도구예요. 게임 회사와는 관계가 없어요. 한글판 용어가 조금 다르면 괄호 안 영어 이름으로 찾아보세요.</p>
 </footer>
 
-<script src="env.js?v=c6a3b4d"></script>
-<script src="data/rome.js?v=c6a3b4d"></script>
-<script src="data/victory.js?v=c6a3b4d"></script>
-<script src="data/cards.js?v=c6a3b4d"></script>
-<script src="data/level.js?v=c6a3b4d"></script>
-<script src="data/first.js?v=c6a3b4d"></script>
-<script src="data/coach.js?v=c6a3b4d"></script>
-<script src="data/words.js?v=c6a3b4d"></script>
-<script src="app.js?v=c6a3b4d"></script>
+<script src="env.js?v=acdac85"></script>
+<script src="data/civs.js?v=acdac85"></script>
+<script src="data/stages.js?v=acdac85"></script>
+<script src="data/victory.js?v=acdac85"></script>
+<script src="data/cards.js?v=acdac85"></script>
+<script src="data/level.js?v=acdac85"></script>
+<script src="data/first.js?v=acdac85"></script>
+<script src="land.js?v=acdac85"></script>
+<script src="data/coach.js?v=acdac85"></script>
+<script src="data/words.js?v=acdac85"></script>
+<script src="app.js?v=acdac85"></script>
 </body>
 </html>
