@@ -34,15 +34,15 @@ test('한 서버에 올려도 다른 서버 파일은 안 바뀐다', async () =
 const HEAD = 'Game Turn, Player, Num Cities, Population, Techs, Civics, TILES: Owned, BALANCE: Gold, YIELDS: Science, Culture';
 const row = (t, who, c, s, k) => `${t}, CIVILIZATION_${who}, ${c}, 9, 5, 4, 20, 100, ${s}, ${k}`;
 
-test('게임 기록에서 턴과 앞섬, 뒤처짐을 읽는다', () => {
-  const g = parse([HEAD, row(41, 'ROME', 3, 10, 9), row(42, 'EGYPT', 4, 20, 4), row(42, 'JAPAN', 2, 18, 5), row(42, 'ROME', 4, 9, 9)].join('\r\n'));
-  expect(g).toEqual({ turn: 42, cities: 4, answers: { sci: 2, cul: 0 } });
-  expect(JSON.stringify(g)).not.toMatch(/EGYPT|JAPAN/);
+test('내 문명의 턴과 도시 수만 읽고, 다른 문명 정보는 안 꺼낸다', () => {
+  const g = parse([HEAD, row(41, 'ROME', 3, 10, 9), row(41, 'EGYPT', 4, 20, 4), row(42, 'ROME', 4, 9, 9), row(42, 'EGYPT', 7, 55, 66)].join('\r\n'));
+  expect(g).toEqual({ turn: 42, cities: 4 });
+  const other = parse([HEAD, row(42, 'ROME', 4, 9, 9), row(42, 'EGYPT', 1, 1, 1)].join('\n'));
+  expect(other).toEqual(g); // 다른 문명 숫자가 달라도 결과는 똑같아요
 });
 test('지난 판 기록, 빈 파일, 이상한 파일에도 안 멈춘다', () => {
-  expect(parse([HEAD, row(200, 'ROME', 9, 99, 99), row(1, 'ROME', 1, 2, 1), row(2, 'ROME', 1, 2, 1)].join('\n'))).toEqual({ turn: 2, cities: 1, answers: {} });
-  expect(parse([HEAD, row(30, 'EGYPT', 2, 5, 5)].join('\n'))).toEqual({ turn: 30, cities: null, answers: {} });
-  for (const t of ['', HEAD, 'a,b\n1,2', HEAD + '\n망가진 줄']) expect(parse(t)).toBeNull();
+  expect(parse([HEAD, row(200, 'ROME', 9, 99, 99), row(1, 'ROME', 1, 2, 1), row(2, 'ROME', 1, 2, 1)].join('\n'))).toEqual({ turn: 2, cities: 1 });
+  for (const t of ['', HEAD, 'a,b\n1,2', HEAD + '\n망가진 줄', HEAD + '\n' + row(30, 'EGYPT', 2, 5, 5)]) expect(parse(t)).toBeNull();
 });
 test('파일이 바뀌면 다시 알려 준다', async () => {
   const f = path.join(tmp(), 'Player_Stats.csv'), got = [];

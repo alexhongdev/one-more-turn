@@ -119,13 +119,28 @@ test('어떤 시작 땅을 골라도 안내에 빈 곳이 없다', async ({ page
   const bad = await page.evaluate(() => {
     const out = [], opt = k => [undefined, ...START[k].opts.keys()];
     const need = { '궁술(Archery)': '목축업(Animal Husbandry)', '문자(Writing)': '도예(Pottery)', '관개(Irrigation)': '도예(Pottery)' };
-    for (const water of opt('water')) for (const land of opt('land')) for (const res of opt('res')) for (const mtn of opt('mtn')) for (const near of opt('near')) {
-      const p = plan({ water, land, res, mtn, near }), at = JSON.stringify({ water, land, res, mtn, near });
+    for (const water of opt('water')) for (const land of opt('land')) for (const res of opt('res')) for (const mtn of opt('mtn')) for (const near of opt('near')) { for (const lv of ['easy', 'even', 'hard', 'top']) {
+      const p = plan({ water, land, res, mtn, near }, lv), at = JSON.stringify({ water, land, res, mtn, near, lv });
       if (!p.build.includes('개척자') || p.build.length !== 5 || p.tech.length !== 5) out.push(at);
       p.tech.forEach((t, i) => { if (need[t] && !p.tech.slice(0, i).includes(need[t])) out.push(`${t} 순서 ${at}`); });
       for (const s of STEPS) for (const k of ['t', 'how', 'why']) { const v = typeof s[k] === 'function' ? s[k](p) : s[k]; if (!v || /undefined|null|NaN/.test(v)) out.push(s.id + k + at); }
-    }
+    } }
     return out;
   });
   expect(bad).toEqual([]);
+});
+
+test('속도를 바꾸면 턴 숫자가, 난이도를 바꾸면 추천이 달라진다', async ({ page }) => {
+  await page.goto(AT.prod + '#first');
+  await page.click('.step .main');
+  await expect(page.locator('.road')).toContainText('1~30턴');
+  await page.selectOption('#speed', 'marathon'); await expect(page.locator('.road')).toContainText('1~90턴');
+  await expect(page.locator('.road')).toContainText('91~300턴');
+  await page.selectOption('#speed', 'online'); await expect(page.locator('.road')).toContainText('1~15턴');
+  await expect(page.locator('.order')).toContainText('정찰병 → 투석병 → 개척자');
+  await page.selectOption('#diff', 'deity'); await expect(page.locator('.order')).toContainText('정찰병 → 투석병 → 투석병');
+  await expect(page.locator('.step')).toContainText('살아남는');
+  await page.click('nav a[href="#cards"]'); await page.fill('#q', '불가사의'); await page.locator('summary').first().click();
+  await expect(page.locator('#hits')).toContainText('신 난이도라면');
+  for (const h of ['first', 'guide', 'victory', 'cards', 'setup']) { await page.goto(AT.prod + '#' + h); await expect(page.locator('#view')).not.toContainText(/[{}]/); }
 });

@@ -20,34 +20,21 @@ function logFiles(env = process.env, home = os.homedir()) {
 
 const clean = s => s.trim().toLowerCase().replace(/[^0-9a-z]+/g, '_').replace(/^_+|_+$/g, '');
 
+// 공략이지 치트가 아니에요. 이 파일에는 아직 못 만난 문명의 정보까지 들어 있어요.
+// 그래서 내 문명 줄만 읽고, 게임 화면에서도 바로 보이는 턴과 내 도시 수만 꺼내요.
 function parse(text, me = ME) {
-  const lines = text.split(/\r?\n/).filter(l => l.trim());
-  if (lines.length < 2) return null;
+  const lines = text.split(/\r?\n/);
   const head = lines[0].split(',').map(clean);
   const at = (...names) => names.map(n => head.indexOf(n)).find(i => i >= 0) ?? -1;
-  const col = { turn: at('game_turn', 'turn'), who: at('player'), cities: at('num_cities'), sci: at('yields_science', 'science'), cul: at('culture', 'yields_culture') };
-  if (col.turn < 0 || col.who < 0) return null;
-
-  // 뒤에서부터 읽어요. 턴 숫자가 갑자기 커지면 그 앞은 지난 판 기록이에요.
-  const last = {}; let turn = Infinity, top = null;
-  for (let i = lines.length - 1; i > 0; i--) {
-    const c = lines[i].split(',').map(x => x.trim()), t = parseInt(c[col.turn], 10);
-    if (!Number.isFinite(t)) continue;
-    if (t > turn) break;
-    turn = t; top ??= t;
-    const num = k => { const n = parseFloat(c[col[k]]); return Number.isFinite(n) ? n : null; };
-    last[c[col.who]] ??= { cities: num('cities'), sci: num('sci'), cul: num('cul') };
+  const turn = at('game_turn', 'turn'), who = at('player'), cities = at('num_cities');
+  if (turn < 0 || who < 0) return null;
+  for (let i = lines.length - 1; i > 0; i--) { // 맨 뒤가 제일 최근이에요
+    const c = lines[i].split(',').map(x => x.trim());
+    if (c[who] !== me) continue;
+    const t = parseInt(c[turn], 10), n = parseInt(c[cities], 10);
+    if (Number.isFinite(t)) return { turn: t, cities: Number.isFinite(n) ? n : null };
   }
-  if (top == null) return null;
-  const mine = last[me], out = { turn: top, cities: mine?.cities ?? null, answers: {} };
-  // 다른 문명의 이름과 숫자는 화면으로 보내지 않아요. 앞서는지 뒤처지는지만 알려 줘요.
-  if (mine && top > 10) for (const k of ['sci', 'cul']) {
-    const rivals = Object.entries(last).filter(([w]) => w !== me).map(([, v]) => v[k]).filter(v => v != null).sort((a, b) => b - a).slice(0, 3);
-    if (!rivals.length || mine[k] == null) continue;
-    const avg = rivals.reduce((a, b) => a + b, 0) / rivals.length;
-    out.answers[k] = mine[k] >= avg * 1.1 ? 0 : mine[k] >= avg * .8 ? 1 : 2;
-  }
-  return out;
+  return null;
 }
 
 // 2초마다 파일이 바뀌었는지 보고, 바뀌었을 때만 알려 줘요.
