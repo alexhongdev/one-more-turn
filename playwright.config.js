@@ -4,7 +4,7 @@ module.exports = {
   reporter: 'list',
   use: { baseURL: 'http://127.0.0.1:4173', launchOptions: exe ? { executablePath: exe } : {} },
   projects: [
-    { name: 'app', testMatch: ['app.spec.js', 'tools.spec.js'] },
+    { name: 'app', testMatch: ['app.spec.js', 'tools.spec.js', 'mod.spec.js', 'land.spec.js'] },
     { name: 'live', testMatch: 'live.spec.js', timeout: 420000 },
     { name: 'overlay', testMatch: 'overlay.spec.js', timeout: 60000 },
   ],

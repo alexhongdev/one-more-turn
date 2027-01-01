@@ -1,0 +1,220 @@
+-- A pretend Civilization VI: only what the link mod uses, with the same names as the real game.
+-- WORLD comes from fake-game.js. Looking at a tile the player has not revealed is written down in CHEATS.
+LINES, CHEATS = {}, {}
+function print(text) LINES[#LINES + 1] = tostring(text) end
+
+local function info(key, rows)
+	local byKey = {}
+	for i, row in ipairs(rows) do
+		row.Index = i - 1
+		row.Hash = 1000000 + i
+		byKey[row[key]] = row
+	end
+	return setmetatable({}, {
+		__index = function(_, k)
+			if type(k) == "string" then return byKey[k] end
+			for _, row in ipairs(rows) do
+				if row.Index == k or row.Hash == k then return row end
+			end
+			return nil
+		end,
+		__call = function()
+			local i = 0
+			return function() i = i + 1 return rows[i] end
+		end,
+	})
+end
+local function named(key, names)
+	local rows = {}
+	for i, name in ipairs(names) do rows[i] = { [key] = name } end
+	return info(key, rows)
+end
+
+GameInfo = {
+	Terrains = named("TerrainType", WORLD.names.terrains),
+	Features = named("FeatureType", WORLD.names.features),
+	Improvements = named("ImprovementType", WORLD.names.improvements),
+	Resources = info("ResourceType", WORLD.names.resources),
+	Units = info("UnitType", WORLD.names.units),
+	Buildings = named("BuildingType", { "BUILDING_MONUMENT" }),
+	Districts = named("DistrictType", { "DISTRICT_CITY_CENTER", "DISTRICT_CAMPUS", "DISTRICT_GOVERNMENT", "DISTRICT_CANAL" }),
+	Projects = named("ProjectType", { "PROJECT_TEST" }),
+	Technologies = named("TechnologyType", WORLD.names.techs),
+	Civics = named("CivicType", { "CIVIC_CODE_OF_LAWS", "CIVIC_CRAFTSMANSHIP" }),
+	GameSpeeds = named("GameSpeedType", { "GAMESPEED_MARATHON", "GAMESPEED_STANDARD", "GAMESPEED_ONLINE" }),
+	Difficulties = named("DifficultyType", { "DIFFICULTY_SETTLER", "DIFFICULTY_CHIEFTAIN", "DIFFICULTY_PRINCE" }),
+}
+for name in pairs({ UnitType = 1 }) do
+	for i, row in ipairs(WORLD.names.units) do row.Hash = 2000000 + i end
+end
+local function indexOf(tableName, name)
+	local row = GameInfo[tableName][name]
+	return row and row.Index or -1
+end
+
+VisibilityLayerTypes = { RESOURCES = 1 }
+DirectionTypes = { DIRECTION_NORTHEAST = 0 }
+
+-- Tiles -------------------------------------------------------------------
+local plots = {}
+local function tile(index) return WORLD.tiles[index + 1] end
+local function guarded(index, fn)
+	return function()
+		if not tile(index).revealed then CHEATS[#CHEATS + 1] = "tile " .. index end
+		return fn(tile(index))
+	end
+end
+local function plotAt(index)
+	if index == nil or index < 0 or index >= WORLD.w * WORLD.h then return nil end
+	if plots[index] == nil then
+		local get = function(fn) return guarded(index, fn) end
+		plots[index] = {
+			GetIndex = function() return index end,
+			GetX = function() return index % WORLD.w end,
+			GetY = function() return math.floor(index / WORLD.w) end,
+			GetTerrainType = get(function(t) return indexOf("Terrains", t.terrain) end),
+			GetFeatureType = get(function(t) return indexOf("Features", t.feature) end),
+			GetImprovementType = get(function(t) return indexOf("Improvements", t.improvement) end),
+			GetDistrictType = get(function(t) return t.district and 0 or -1 end),
+			GetResourceType = get(function(t) CHEATS[#CHEATS + 1] = "raw resource" return indexOf("Resources", t.resource) end),
+			IsHills = get(function(t) return t.hills == true end),
+			IsMountain = get(function(t) return t.mountain == true end),
+			IsImpassable = get(function(t) return t.mountain == true end),
+			IsWater = get(function(t) return t.water == true end),
+			IsLake = get(function(t) return t.lake == true end),
+			IsRiver = get(function(t) return t.river ~= nil end),
+			IsFreshWater = get(function(t) return t.fresh == true end),
+			IsCoastalLand = get(function(t) return t.coastal == true end),
+			IsCity = get(function(t) return t.city == true end),
+			IsWOfRiver = get(function(t) return t.river ~= nil and string.find(t.river, "1") ~= nil end),
+			IsNWOfRiver = get(function(t) return t.river ~= nil and string.find(t.river, "2") ~= nil end),
+			IsNEOfRiver = get(function(t) return t.river ~= nil and string.find(t.river, "3") ~= nil end),
+			GetOwner = get(function(t) return t.owner or -1 end),
+		}
+		plots[index].GetYield = function(_, kind)
+			if not tile(index).revealed then CHEATS[#CHEATS + 1] = "yield " .. index end
+			return tile(index).yields[kind + 1]
+		end
+	end
+	return plots[index]
+end
+Map = {
+	GetGridSize = function() return WORLD.w, WORLD.h end,
+	GetPlotByIndex = plotAt,
+	GetPlot = function(x, y) return plotAt(y * WORLD.w + x) end,
+	GetAdjacentPlot = function(x, y)
+		local up = WORLD.north
+		return plotAt((y + up) * WORLD.w + x + (y % 2 == WORLD.odd and 1 or 0))
+	end,
+	GetContinentPlotsWaterAvailability = function() return WORLD.lens.f, WORLD.lens.c, WORLD.lens.n, WORLD.lens.x end,
+}
+
+-- Players -----------------------------------------------------------------
+local function members(list)
+	return { Members = function()
+		local i = 0
+		return function() i = i + 1 if list[i] ~= nil then return i, list[i] end end
+	end }
+end
+local function unitOf(u)
+	return {
+		GetUnitType = function() return GameInfo.Units["UNIT_" .. u.type].Index end,
+		GetX = function() return u.x end, GetY = function() return u.y end,
+		GetMovesRemaining = function() return u.left end, GetMaxMoves = function() return u.max end,
+		GetBuildCharges = function() return u.charges or 0 end,
+	}
+end
+local function cityOf(c, mine)
+	local city = { GetX = function() return c.x end, GetY = function() return c.y end }
+	if not mine then
+		return setmetatable(city, { __index = function(_, k) CHEATS[#CHEATS + 1] = "other city " .. k return function() return 0 end end })
+	end
+	city.GetName = function() return c.key end
+	city.GetPopulation = function() return c.pop end
+	city.IsCapital = function() return c.capital == true end
+	city.GetGrowth = function() return { GetHousing = function() return c.housing end, GetAmenities = function() return c.amenity end, GetAmenitiesNeeded = function() return 0 end } end
+	city.GetBuildQueue = function() return {
+		GetCurrentProductionTypeHash = function() return c.making and GameInfo.Units[c.making].Hash or 0 end,
+		GetTurnsLeft = function() return c.turns or -1 end,
+	} end
+	return city
+end
+local function playerOf(data, mine)
+	local units, cities = {}, {}
+	for i, u in ipairs(data.units or {}) do units[i] = unitOf(u) end
+	for i, c in ipairs(data.cities or {}) do cities[i] = cityOf(c, mine) end
+	local player = {
+		IsAlive = function() return true end,
+		IsMajor = function() return data.major ~= false end,
+		GetCities = function() return members(cities) end,
+	}
+	if not mine then
+		return setmetatable(player, { __index = function(_, k) CHEATS[#CHEATS + 1] = "other player " .. k end })
+	end
+	player.GetUnits = function() return members(units) end
+	player.GetTreasury = function() return { GetGoldBalance = function() return data.gold end, GetGoldYield = function() return data.goldPer end, GetTotalMaintenance = function() return 0 end } end
+	player.GetGrandStrategicAI = function() return { GetSettlementRecommendations = function()
+		local out = {}
+		for i, index in ipairs(WORLD.recommended) do out[i] = { SettlingLocation = index } end
+		return out
+	end } end
+	local function knows(list, name) for _, n in ipairs(list) do if n == name then return true end end return false end
+	player.GetTechs = function() return {
+		HasTech = function(_, i) return knows(data.techs, GameInfo.Technologies[i].TechnologyType) end,
+		GetResearchingTech = function() return data.tech and indexOf("Technologies", data.tech) or -1 end,
+	} end
+	player.GetCulture = function() return {
+		HasCivic = function(_, i) return knows(data.civics, GameInfo.Civics[i].CivicType) end,
+		GetProgressingCivic = function() return 1 end,
+	} end
+	return player
+end
+Players = setmetatable({}, { __index = function(_, id)
+	local data = WORLD.players[id + 1]
+	return data and playerOf(data, id == 0) or nil
+end })
+PlayersVisibility = { [0] = {
+	IsRevealed = function(_, index) return tile(index).revealed == true end,
+	IsVisible = function(_, index) return tile(index).visible == true end,
+} }
+PlayerVisibilityManager = { GetPlayerVisibility = function(id)
+	return { GetLayerValue = function(_, _, index)
+		local t = tile(index)
+		if id ~= 0 or not t.revealed then CHEATS[#CHEATS + 1] = "resource " .. index end
+		return (t.resource and not t.hidden) and indexOf("Resources", t.resource) or -1
+	end }
+end }
+PlayerConfigurations = { [0] = {
+	GetCivilizationTypeName = function() return "CIVILIZATION_" .. WORLD.civ end,
+	GetLeaderTypeName = function() return "LEADER_TEST" end,
+	GetHandicapTypeID = function() return GameInfo.Difficulties["DIFFICULTY_" .. WORLD.diff].Hash end,
+} }
+
+-- The game itself ---------------------------------------------------------
+Game = { GetLocalPlayer = function() return 0 end, GetCurrentGameTurn = function() return WORLD.turn end }
+GameConfiguration = {
+	GetGameSpeedType = function() return indexOf("GameSpeeds", "GAMESPEED_" .. WORLD.speed) end,
+	MakeHash = function(text) return GameInfo.Difficulties[text].Hash end,
+	IsAnyMultiplayer = function() return WORLD.multiplayer == true end,
+}
+Locale = { Lookup = function(key)
+	if key == "LOC_UNIT_SETTLER_NAME" then return WORLD.settlerName end
+	for _, c in ipairs(WORLD.players[1].cities or {}) do if c.key == key then return c.name end end
+	return key
+end }
+local handlers = {}
+Events = setmetatable({}, { __index = function(_, name)
+	handlers[name] = handlers[name] or {}
+	return { Add = function(fn) table.insert(handlers[name], fn) end, Remove = function(fn) for i, f in ipairs(handlers[name]) do if f == fn then table.remove(handlers[name], i) end end end }
+end })
+function fire(name, ...) for _, fn in ipairs(handlers[name] or {}) do fn(...) end end
+local tick, closing
+SHOWN = false
+ContextPtr = {
+	SetHide = function(_, hide) SHOWN = not hide end,
+	SetUpdate = function(_, fn) tick = fn end,
+	SetShutdown = function(_, fn) closing = fn end,
+}
+function update(seconds) if SHOWN and tick then tick(seconds) end end
+function shutdown() if closing then closing() end end
+function listening() local n = 0 for _, list in pairs(handlers) do n = n + #list end return n end

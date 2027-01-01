@@ -87,6 +87,15 @@ main{scroll-margin-top:72px;max-width:1152px;margin:auto;padding:28px 16px 56px;
 #live li b{display:block;font-size:18px;line-height:1.4}#live li span{display:block}#live .soft{font-size:.94em}
 #live .now{font-size:14px;margin-top:10px}#live button.w{border-color:#ffd27a}
 
+/* 추천 옆 작은 땅 지도 */
+.lm{margin:10px 0 8px}.lm svg{display:block;width:100%;max-height:270px;background:#07333a;border-radius:12px}
+.lm text{font:700 21px "IBM Plex Sans KR","Malgun Gothic",sans-serif;text-anchor:middle;fill:#12262a;paint-order:stroke;stroke:#fff;stroke-width:5px;stroke-linejoin:round}
+.lm figcaption{font-size:13px;color:#c6e0dd;margin-top:4px}
+
+/* 게임과 연결하기 */
+.linkbox{background:var(--tint);border-radius:16px;padding:18px 20px}.linkbox p{color:var(--soft)}.linkbox ol{padding-left:1.3em;margin-top:6px}.linkbox li{padding:3px 0}.linkbox .row{margin-top:12px}
+#linkbox{max-width:1120px;margin:auto}#linkbox .linkbox{margin:20px 16px 0}
+
 /* 첫 판 따라하기 */
 .step{background:var(--tint);border-radius:16px;padding:22px}
 .when{font-weight:600;color:var(--link);display:flex;justify-content:space-between;margin-bottom:4px}.when span{color:var(--soft);font-weight:400}
@@ -188,3 +197,5 @@ html.mini{color-scheme:dark;background:transparent;height:100%;overflow:hidden;f
 .folded nav,.folded main,.folded #envbar{display:none}
 .mini #win:not([hidden])~#turnbar{top:42px}.mini main{scroll-margin-top:96px}
 .mini #live{margin:10px 12px 0;padding:12px 14px}.mini #live li{padding:8px 0}.mini #live li b{font-size:16px}.mini #live .now{font-size:13px}.folded #live{display:none}
+.mini #linkbox .linkbox{margin:10px 12px 0;padding:12px 14px}.mini .linkbox h3{font-size:16px}.mini .linkbox{font-size:14px}.folded #linkbox{display:none}
+.auto .steps{display:none}.auto #turn{pointer-events:none;border-color:transparent}

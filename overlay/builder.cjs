@@ -5,7 +5,7 @@ module.exports = {
   productName: prod ? 'One More Turn' : 'One More Turn Test',
   publish: null,
   directories: { output: 'release' },
-  files: ['overlay/**/*', 'overlay-web/**/*', 'package.json', '!node_modules/**/*'],
+  files: ['overlay/**/*', 'overlay-web/**/*', 'mod/**/*', 'package.json', '!node_modules/**/*'],
   win: { target: 'portable' },
   portable: { artifactName: prod ? 'one-more-turn.exe' : 'one-more-turn-test.exe' },
   mac: {

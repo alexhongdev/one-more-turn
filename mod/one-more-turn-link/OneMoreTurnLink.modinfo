@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Mod id="6f0b7c1e-3d52-4a8e-9b61-0e5d2c7a41f3" version="1">
+	<Properties>
+		<Name>One More Turn Link</Name>
+		<Teaser>Lets the One More Turn overlay read the map you have already explored.</Teaser>
+		<Description>Read-only helper for the One More Turn overlay (a fan-made beginner guide). Each turn it writes the land you have already revealed, your own units and your own cities to Lua.log, so the overlay can suggest where to settle. It changes no rules, no units and no saved games, shows nothing you cannot already see, and stays off in multiplayer.</Description>
+		<Authors>alexhongdev</Authors>
+		<AffectsSavedGames>0</AffectsSavedGames>
+		<SupportsSinglePlayer>1</SupportsSinglePlayer>
+		<SupportsMultiplayer>0</SupportsMultiplayer>
+		<CompatibleVersions>1.2,2.0</CompatibleVersions>
+	</Properties>
+	<InGameActions>
+		<AddUserInterfaces id="OneMoreTurnLink_UI">
+			<Properties>
+				<Context>InGame</Context>
+			</Properties>
+			<File>UI/OneMoreTurnLink.xml</File>
+		</AddUserInterfaces>
+	</InGameActions>
+	<Files>
+		<File>UI/OneMoreTurnLink.xml</File>
+		<File>UI/OneMoreTurnLink.lua</File>
+	</Files>
+</Mod>

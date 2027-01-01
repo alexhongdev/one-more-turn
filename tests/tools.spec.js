@@ -1,6 +1,6 @@
 const { test, expect } = require('@playwright/test');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
-const { logFiles, parse, watch } = require('../overlay/log-reader.js');
+const { logDirs, parse, watch } = require('../overlay/log-reader.js');
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'omt-'));
 
 test('테스트 서버를 통과하지 않으면 운영에 못 올린다', async () => {
@@ -40,7 +40,7 @@ const STATS = [HEAD, row(10, 'ROME', 1, { tech: 0 }), row(10, 'EGYPT', 1), row(1
 const QUEUE = [QHEAD, make(9, 'ROME', 'UNIT_SCOUT', 33, 30, 5), make(9, 'PARIS', 'UNIT_BUILDER', 28, 50), make(11, 'ROME', 'UNIT_SETTLER', 15, 80), make(12, 'ROME', 'UNIT_SETTLER', 21, 80), ''].join('\r\n');
 
 test('내 문명 기록을 제대로 읽는다', () => {
-  expect(parse(STATS, QUEUE)).toMatchObject({ turn: 12, cities: 1, pop: 2, units: 2, gold: 87, goldPer: 7, speed: 'standard', newTech: false, built: { UNIT_SCOUT: 1 }, making: [{ city: 'ROME', item: 'UNIT_SETTLER', have: 21, need: 80, left: 10 }] });
+  expect(parse(STATS, QUEUE)).toMatchObject({ civ: 'ROME', turn: 12, cities: 1, pop: 2, gold: 87, goldPer: 7, speed: 'standard', newTech: false, built: { UNIT_SCOUT: 1 }, making: [{ city: 'ROME', item: 'UNIT_SETTLER', left: 10 }] });
   expect(parse(STATS)).toMatchObject({ turn: 12, making: [], built: {}, speed: null }); // 생산 기록이 없어도 괜찮아요
 });
 test('다른 문명 기록은 결과에 전혀 영향을 주지 않는다', () => {
@@ -52,18 +52,25 @@ test('다른 문명 기록은 결과에 전혀 영향을 주지 않는다', () =
 });
 test('새 판, 불러온 판, 빈 파일, 이상한 파일에도 안 멈춘다', () => {
   expect(parse([HEAD, row(200, 'ROME', 9), row(1, 'ROME', 0), row(2, 'ROME', 1)].join('\n'), [QHEAD, make(150, 'ROME', 'UNIT_SLINGER', 35, 35), make(2, 'ROME', 'UNIT_SCOUT', 4, 15, 4)].join('\n'))).toMatchObject({ turn: 2, cities: 1, built: {}, speed: 'online' });
-  for (const t of ['', HEAD, 'a,b\n1,2', HEAD + '\n망가진 줄', HEAD + '\n' + row(30, 'EGYPT', 2)]) expect(parse(t, t)).toBeNull();
+  for (const t of ['', HEAD, 'a,b\n1,2', HEAD + '\n망가진 줄']) expect(parse(t, t)).toBeNull();
+});
+test('로마가 아니어도 내 도시만 골라 읽는다', () => {
+  const stats = [HEAD, ...[1, 2, 3, 4, 5].flatMap(t => [row(t, 'GRAN_COLOMBIA', t > 3 ? 2 : t > 1 ? 1 : 0), row(t, 'VIETNAM', t > 1 ? 1 : 0)])].join('\n');
+  const q = [QHEAD, make(2, 'BOGOTA', 'UNIT_SCOUT', 6, 30), make(2, 'HA_NOI', 'UNIT_WARRIOR', 7, 40), make(3, 'HA_NOI', 'UNIT_BUILDER', 50, 50), make(4, 'BOGOTA', 'UNIT_SCOUT', 30, 30), make(4, 'CALI', 'BUILDING_MONUMENT', 2, 60), make(4, 'HA_NOI', 'UNIT_BUILDER', 9, 50), make(5, 'BOGOTA', 'UNIT_SLINGER', 5, 35), make(5, 'CALI', 'BUILDING_MONUMENT', 4, 60), make(5, 'HA_NOI', 'UNIT_BUILDER', 15, 50)].join('\n');
+  const g = parse(stats, q); // 3턴에는 내 줄이 빠져서 하노이가 맨 앞이지만, 그래도 내 도시로 착각하지 않아요
+  expect(g).toMatchObject({ civ: 'GRAN_COLOMBIA', cities: 2, built: { UNIT_SCOUT: 1 } }); expect(g.making.map(m => m.city)).toEqual(['BOGOTA', 'CALI']); expect(JSON.stringify(g)).not.toMatch(/HA_NOI|BUILDER|VIETNAM/);
+  // 막 편 도시는 이름이 아직 확실하지 않아서 한 턴 기다려요. 연결 모드가 이름을 알려 주면 바로 읽어요.
+  const two = [HEAD, row(1, 'EGYPT', 0), row(2, 'EGYPT', 1)].join('\n'), q2 = [QHEAD, make(2, 'RA_KEDET', 'UNIT_SCOUT', 6, 30)].join('\n');
+  expect(parse(two, q2).making).toEqual([]); expect(parse(two, q2, ['LOC_CITY_NAME_RA_KEDET']).making).toHaveLength(1);
 });
 test('파일이 바뀌면 다시 알려 준다', async () => {
-  const f = path.join(tmp(), 'Player_Stats.csv'), got = [];
-  const id = watch(g => got.push(g.turn), [f], 30);
+  const dir = tmp(), f = path.join(dir, 'Player_Stats.csv'), got = [];
+  const id = watch(g => got.push(g.turn), [dir], 30);
   fs.writeFileSync(f, [HEAD, row(5, 'ROME', 1)].join('\n')); await expect.poll(() => got).toEqual([5]);
   fs.appendFileSync(f, '\n' + row(6, 'ROME', 1)); await expect.poll(() => got).toEqual([5, 6]);
   clearInterval(id);
 });
-test('윈도우와 맥의 기록 폴더를 둘 다 찾아본다', () => {
-  const at = logFiles({ LOCALAPPDATA: 'L' }, 'H').map(f => f.split(path.sep).join('/'));
-  expect(at).toContain("L/Firaxis Games/Sid Meier's Civilization VI/Logs/Player_Stats.csv");
-  expect(at).toContain("H/Documents/My Games/Sid Meier's Civilization VI/Logs/Player_Stats.csv");
-  expect(at).toContain("H/Library/Application Support/Sid Meier's Civilization VI/Firaxis Games/Sid Meier's Civilization VI/Logs/Player_Stats.csv");
+test('윈도우와 맥, 스팀판과 에픽판의 기록 폴더를 다 찾아본다', () => {
+  const at = logDirs({ LOCALAPPDATA: 'L' }, 'H').map(f => f.split(path.sep).join('/'));
+  for (const d of ["L/Firaxis Games/Sid Meier's Civilization VI/Logs", "L/Firaxis Games/Sid Meier's Civilization VI (Epic)/Logs", "H/Documents/My Games/Sid Meier's Civilization VI/Logs", "H/Library/Application Support/Sid Meier's Civilization VI/Firaxis Games/Sid Meier's Civilization VI/Logs"]) expect(at).toContain(d);
 });

@@ -6,26 +6,24 @@ const os = require('node:os');
 const path = require('node:path');
 
 const GAME = "Sid Meier's Civilization VI";
-const ME = 'CIVILIZATION_ROME';
-// 생산 기록에는 도시 이름만 있어서, 로마 도시 이름일 때만 내 도시로 봐요. 모르는 이름은 읽지 않아요.
-const MY_CITIES = new Set(['ROME', 'OSTIA', 'ANTIUM', 'CUMAE', 'AQUILEIA', 'RAVENNA', 'PUTEOLI', 'ARRETIUM', 'MEDIOLANUM', 'LUGDUNUM', 'ARPINUM', 'SETIA', 'VELITRAE', 'DUROCORTORUM', 'BRUNDISIUM', 'CAESARAUGUSTA', 'HISPALIS', 'CAESAREA', 'SALONAE', 'EBURACUM', 'LAURIACUM', 'VERONA', 'NARBO', 'TINGI', 'SIRMIUM']);
+const ROME = ['ROME', 'OSTIA', 'ANTIUM', 'CUMAE', 'AQUILEIA', 'RAVENNA', 'PUTEOLI', 'ARRETIUM', 'MEDIOLANUM', 'LUGDUNUM', 'ARPINUM', 'SETIA', 'VELITRAE', 'DUROCORTORUM', 'BRUNDISIUM', 'CAESARAUGUSTA', 'HISPALIS', 'CAESAREA', 'SALONAE', 'EBURACUM', 'LAURIACUM', 'VERONA', 'NARBO', 'TINGI', 'SIRMIUM'].map(n => 'LOC_CITY_NAME_' + n);
 
-// 윈도우와 맥에서 기록 폴더가 있을 수 있는 자리들
-function logFiles(env = process.env, home = os.homedir()) {
+// 윈도우와 맥에서 기록 폴더가 있을 수 있는 자리들. 스팀판과 에픽판 둘 다 찾아봐요.
+function logDirs(env = process.env, home = os.homedir()) {
+  if (env.CIV6_LOGS) return [env.CIV6_LOGS];
   const local = env.LOCALAPPDATA || path.join(home, 'AppData', 'Local');
-  return [
-    env.CIV6_LOGS,
-    path.join(local, 'Firaxis Games', GAME, 'Logs'),
-    path.join(home, 'Documents', 'My Games', GAME, 'Logs'),
-    path.join(home, 'OneDrive', 'Documents', 'My Games', GAME, 'Logs'),
-    path.join(home, 'Library', 'Application Support', GAME, 'Firaxis Games', GAME, 'Logs'),
-  ].filter(Boolean).map(d => path.join(d, 'Player_Stats.csv'));
+  return [GAME, `${GAME} (Epic)`].flatMap(g => [
+    path.join(local, 'Firaxis Games', g, 'Logs'),
+    path.join(home, 'Documents', 'My Games', g, 'Logs'),
+    path.join(home, 'OneDrive', 'Documents', 'My Games', g, 'Logs'),
+    path.join(home, 'Library', 'Application Support', g, 'Firaxis Games', g, 'Logs'),
+  ]);
 }
 
 const clean = s => s.trim().toLowerCase().replace(/[^0-9a-z]+/g, '_').replace(/^_+|_+$/g, '');
 
 // 줄을 읽으면서 턴이 거꾸로 가면 새 판이거나 저장한 판을 불러온 거예요. 그 뒤 기록은 지워요.
-function rows(text, need, mine) {
+function rows(text, need) {
   const lines = (text || '').split(/\r?\n/), used = {};
   // 같은 이름의 칸이 있어서(골드, 신앙) 두 번째부터는 _2 를 붙여요
   const head = lines[0].split(',').map(clean).map(h => (used[h] = (used[h] || 0) + 1) > 1 ? `${h}_${used[h]}` : h);
@@ -36,7 +34,6 @@ function rows(text, need, mine) {
     const c = l.split(',').map(x => x.trim()), t = parseInt(c[turn], 10);
     if (!Number.isFinite(t) || c.length < head.length) continue;
     const r = Object.fromEntries(head.map((h, i) => [h, c[i]]));
-    if (!mine(r)) continue;
     r.t = t;
     if (out.length && t < out.at(-1).t) out = out.filter(o => o.t < t);
     out.push(r);
@@ -44,26 +41,34 @@ function rows(text, need, mine) {
   return out;
 }
 
+// 생산 기록에는 도시 이름만 있어요. 게임은 내 도시를 늘 맨 앞에 적으니, 항상 앞자리(내 도시 수 안쪽)에만 나온 이름이 내 도시예요.
+// 확실하지 않은 이름은 읽지 않아요. 연결 모드가 켜져 있으면 모드가 알려 준 정확한 이름(known)을 써요.
+function myCities(queue, count, sure) {
+  const seen = {}, not = new Set(); let t = null, i = 0;
+  for (const r of queue) { if (r.t !== t) { t = r.t; i = 0; } if (i++ < (count[t] || 0)) seen[r.city] = (seen[r.city] || 0) + 1; else not.add(r.city); }
+  return new Set([...sure, ...Object.keys(seen).filter(c => seen[c] > 1 && !not.has(c))]);
+}
+
 // 공략이지 치트가 아니에요. 이 파일들에는 아직 못 만난 문명의 정보까지 들어 있어요.
-// 그래서 내 문명과 내 도시 줄만 읽어요. 여기서 꺼내는 건 전부 내 게임 화면에서도 보이는 것들이에요.
-function parse(stats, queue = '') {
-  const s = rows(stats, ['game_turn', 'player'], r => r.player === ME);
-  if (!s.length) return null;
+// 그래서 내 문명(턴마다 맨 첫 줄)과 내 도시 줄만 써요. 여기서 꺼내는 건 전부 내 게임 화면에서도 보이는 것들이에요.
+function parse(stats, queue = '', known = []) {
+  const all = rows(stats, ['game_turn', 'player']); if (!all.length) return null;
+  const me = all.find(r => r.t === all.at(-1).t).player, s = all.filter(r => r.player === me);
   const now = s.at(-1), old = s.at(-2), num = (r, k) => { const n = parseFloat(r?.[k]); return Number.isFinite(n) ? n : null; };
   const pop = num(now, 'population'); let since = now.t;
   for (let i = s.length - 1; i >= 0 && num(s[i], 'population') === pop; i--) since = s[i].t;
-  const q = rows(queue, ['game_turn', 'city', 'current_item', 'production_needed'], r => MY_CITIES.has(r.city.replace(/^LOC_CITY_(NAME_)?/, ''))).filter(r => r.t <= now.t);
+  const made = rows(queue, ['game_turn', 'city', 'current_item', 'production_needed']).filter(r => r.t <= now.t);
+  const mine = myCities(made, Object.fromEntries(s.map(r => [r.t, num(r, 'num_cities')])), [...known, ...(me === 'CIVILIZATION_ROME' ? ROME : [])]), q = made.filter(r => mine.has(r.city));
   const built = {};
   for (const r of q) if (num(r, 'current_production') >= num(r, 'production_needed')) built[r.current_item] = (built[r.current_item] || 0) + 1;
   const making = q.filter(r => r.t === now.t && num(r, 'current_production') < num(r, 'production_needed')).map(r => ({
-    city: r.city.replace(/^LOC_CITY_(NAME_)?/, ''), item: r.current_item, have: num(r, 'current_production'), need: num(r, 'production_needed'),
+    city: r.city.replace(/^LOC_CITY_(NAME_)?/, ''), item: r.current_item,
     left: num(r, 'production_added') > 0 ? Math.ceil((num(r, 'production_needed') - num(r, 'current_production')) / num(r, 'production_added')) : null,
   }));
   return {
-    turn: now.t, cities: num(now, 'num_cities'), pop, popTurns: now.t - since, units: num(now, 'land_units'), improved: num(now, 'improved'),
+    civ: me.replace(/^CIVILIZATION_/, ''), turn: now.t, cities: num(now, 'num_cities'), pop, popTurns: now.t - since, improved: num(now, 'improved'),
     techs: num(now, 'techs'), civics: num(now, 'civics'), newTech: old ? num(now, 'techs') > num(old, 'techs') : false, newCivic: old ? num(now, 'civics') > num(old, 'civics') : false,
-    gold: num(now, 'balance_gold'), goldPer: num(now, 'gold'), science: num(now, 'yields_science'), culture: num(now, 'culture'),
-    making, built, speed: speedOf(q),
+    gold: num(now, 'balance_gold'), goldPer: num(now, 'gold'), making, built, speed: speedOf(q),
   };
 }
 
@@ -76,19 +81,20 @@ function speedOf(q) {
 }
 
 // 2초마다 파일이 바뀌었는지 보고, 바뀌었을 때만 알려 줘요.
-function watch(tell, files = logFiles(), every = 2000) {
+// 게임이 파일을 열어 둔 동안에는 폴더에 적힌 크기가 늦게 바뀔 수 있어서, 직접 열어서 크기를 재요.
+const sizeOf = f => { let fd; try { fd = fs.openSync(f, 'r'); const s = fs.fstatSync(fd); return { f, size: s.size, time: s.mtimeMs }; } catch { return null; } finally { if (fd !== undefined) fs.closeSync(fd); } };
+function watch(tell, dirs = logDirs(), every = 2000, known = () => []) {
   let seen = '';
   const look = () => {
-    const found = files.map(f => { try { return { f, s: fs.statSync(f) }; } catch { return null; } }).filter(Boolean).sort((a, b) => b.s.mtimeMs - a.s.mtimeMs)[0];
+    const found = dirs.map(d => sizeOf(path.join(d, 'Player_Stats.csv'))).filter(Boolean).sort((a, b) => b.time - a.time)[0];
     if (!found) return;
-    const other = path.join(path.dirname(found.f), 'City_BuildQueue.csv');
-    let size = 0; try { const o = fs.statSync(other); size = o.size + o.mtimeMs; } catch { /* 없어도 괜찮아요 */ }
-    const key = [found.f, found.s.mtimeMs, found.s.size, size].join();
+    const other = sizeOf(path.join(path.dirname(found.f), 'City_BuildQueue.csv')), names = known();
+    const key = [found.f, found.time, found.size, other?.time, other?.size, names].join();
     if (key === seen) return;
-    try { const g = parse(fs.readFileSync(found.f, 'utf8'), size ? fs.readFileSync(other, 'utf8') : ''); seen = key; if (g) tell(g); } catch { /* 게임이 쓰는 중이면 다음번에 다시 읽어요 */ }
+    try { const g = parse(fs.readFileSync(found.f, 'utf8'), other ? fs.readFileSync(other.f, 'utf8') : '', names); seen = key; if (g) tell(g); } catch { /* 게임이 쓰는 중이면 다음번에 다시 읽어요 */ }
   };
   look();
   return setInterval(look, every);
 }
 
-module.exports = { logFiles, parse, watch };
+module.exports = { logDirs, parse, watch };

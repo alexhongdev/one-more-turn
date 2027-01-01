@@ -1,6 +1,29 @@
 // 오버레이 프로그램을 실제로 켜서, 가짜 게임 기록을 읽는지 봐요.
 const { test, expect, _electron } = require('@playwright/test');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+const { world, play } = require('./fake-game.js');
+const open = (dir, env = {}) => _electron.launch({ args: [...(process.platform === 'linux' ? ['--no-sandbox'] : []), path.resolve('overlay/main.js')], env: { ...process.env, CIV6_LOGS: dir, CIV6_HOME: path.join(dir, 'game'), OMT_DATA: path.join(dir, 'data'), ...env } });
+
+test('모드를 넣고 게임을 켜면, 땅을 보고 개척자 자리를 바로 알려 준다', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'omt-')), log = path.join(dir, 'Lua.log'); fs.mkdirSync(path.join(dir, 'game'));
+  const app = await open(dir), page = await app.firstWindow(), live = page.locator('#live');
+  // 버튼을 누르기 전에는 게임 폴더에 아무것도 안 넣어요
+  await expect(page.locator('#linkbox')).toContainText('땅도 자동으로 봐 드릴까요?'); expect(fs.readdirSync(path.join(dir, 'game'))).toEqual([]);
+  await page.click('[data-mod=install]'); await expect(page.locator('#linkbox')).toContainText('One More Turn Link');
+  const file = path.join(dir, 'game', 'Mods', 'one-more-turn-link', 'UI', 'OneMoreTurnLink.lua'); expect(fs.readFileSync(file, 'utf8')).toBe(fs.readFileSync(path.resolve('mod/one-more-turn-link/UI/OneMoreTurnLink.lua'), 'utf8'));
+  // 그 모드를 가짜 게임에서 진짜로 돌리고, 적은 줄을 게임처럼 Lua.log 에 이어 써요
+  const land = { rows: ['gggggggggggggggggggg', 'ggggffggggggggPPgggg', 'ggggPgg^gggpgggGpggg', 'gggggpgPggggogggpggg', 'ggggggfgggppgggGgggg', 'gggggggggggggggggggg', 'gggggggggggggggggggg', 'gggggggggggggggggggg'], see: [[9, 4, 3], [12, 4, 2]], tiles: { '12,5': { resource: 'RESOURCE_COTTON' }, '10,5': { resource: 'RESOURCE_STONE' } } };
+  const unit = (type, x, left = 3) => ({ type, x, y: 4, left, max: 3 });
+  const game = await play(world({ ...land, me: { units: [unit('SETTLER', 9), unit('WARRIOR', 8)] } })), write = async () => fs.appendFileSync(log, (await game.lines()).join('\r\n') + '\r\n');
+  await write();
+  await expect(live).toContainText('개척자(Settler)를 오른쪽으로 2칸 옮겨서 도시를 펴요', { timeout: 8000 }); await expect(live).toContainText('이번 턴에 바로 펼 수 있어요'); await expect(live.locator('.lm svg')).toBeVisible();
+  await expect(page.locator('#link')).toContainText('땅도 보는 중'); await expect(page.locator('#linkbox')).toBeEmpty();
+  if (process.env.SHOT3) await page.screenshot({ path: process.env.SHOT3 });
+  await game.change(world({ ...land, me: { units: [unit('SETTLER', 11, 1), unit('WARRIOR', 8)] } }), 'fire("UnitMoveComplete", 0, 1, 11, 4)'); await write(); await expect(live).toContainText('지금 자리에 바로 도시를 펴요', { timeout: 8000 });
+  await game.change(world({ ...land, me: { units: [unit('WARRIOR', 8)], cities: [{ key: 'LOC_CITY_NAME_BOGOTA', name: 'Bogotá', x: 11, y: 4, pop: 1, housing: 5, amenity: 1, capital: true }] } }), 'fire("CityAddedToMap", 0, 1, 11, 4)'); await write(); await expect(live).toContainText('Bogotá에서 정찰병(Scout)을 만들어요', { timeout: 8000 });
+  expect(await game.cheats()).toBe('');
+  await app.close();
+});
 
 test('게임 위에 뜨고, 기록이 바뀌면 턴이 따라온다', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'omt-')), log = path.join(dir, 'Player_Stats.csv');
@@ -9,11 +32,10 @@ test('게임 위에 뜨고, 기록이 바뀌면 턴이 따라온다', async () =
   const row = (t, who, c) => `${t}, CIVILIZATION_${who}, ${c}, 2, 1, 1, 2, 0, 0, 0, 9, 0, 87, 0, 3, 3, 7, 0, 6, 6\n`;
   fs.writeFileSync(log, head + row(12, 'ROME', 1) + row(12, 'EGYPT', 3));
   fs.writeFileSync(q, 'Game Turn, City, Production Added, Current Item, Current Production, Production Needed, Overflow\n9, LOC_CITY_NAME_ROME, 5.0, UNIT_SCOUT, 33.0, 30, 3.0\n12, LOC_CITY_NAME_ROME, 6.0, UNIT_SETTLER, 21.0, 80, 0.0\n');
-  const app = await _electron.launch({ args: [...(process.platform === 'linux' ? ['--no-sandbox'] : []), path.resolve('overlay/main.js')], env: { ...process.env, CIV6_LOGS: dir, OMT_DATA: path.join(dir, 'data') } });
-  const page = await app.firstWindow();
+  const app = await open(dir), page = await app.firstWindow();
   await expect(page.locator('#link')).toHaveText('게임과 연결됨');
   await expect(page.locator('#turn')).toHaveValue('12');
-  await expect(page.locator('#live')).toContainText('투석병을 먼저');
+  await expect(page.locator('#live')).toContainText('투석병(Slinger)을 먼저');
   await expect(page.locator('#live')).toContainText('약 10턴 뒤');
   await expect(page.locator('.step h2')).not.toHaveText('새 게임 만들기'); // 지나간 단계는 저절로 넘어가요
   expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isAlwaysOnTop())).toBe(true);
