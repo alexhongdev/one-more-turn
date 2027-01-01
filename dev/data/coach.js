@@ -16,6 +16,11 @@ const itemName = i => ITEMS[i] || `${/^DISTRICT/.test(i) ? '특수지구' : /^BU
 const cityName = c => CITY_NAMES[c] || (/^[A-Z_]+$/.test(c) ? c.split('_').map(w => w[0] + w.slice(1).toLowerCase()).join(' ') : c);
 const techKey = t => (/\((.+)\)/.exec(t)?.[1] || t).toUpperCase().replace(/ /g, '_'); // '채광(Mining)' → MINING
 
+// [대학교|University] 처럼 영어 이름이 붙은 말 뒤에도 조사를 맞게 붙여요
+const withJosa = (w, a, b) => { const ko = /^\[([^|]+)\|/.exec(w)?.[1] || w; return w + josa(ko, a, b).slice(ko.length); };
+// 그 도시가 만들 것의 이름. 그 문명만의 것이면 게임에 보이는 이름도 같이 적어요 (캠퍼스 → 캠퍼스(Seowon))
+const thing = (k, own) => own ? `[${THINGS[k].replace(/^\[([^|]+)\|.*$/, '$1')}|${title(own)}]` : THINGS[k];
+
 // 추천 순서(p.build)에서 아직 안 만든 첫 번째
 function nextBuild(g, p) {
   const have = {}; for (const i in g.built) have[i] = g.built[i];
@@ -23,7 +28,7 @@ function nextBuild(g, p) {
   return p.build.find(ko => { const id = Object.keys(ITEMS).find(i => ITEMS[i] === ko); if (have[id] > 0) { have[id]--; return false; } return true; });
 }
 
-function coach(g, { r = 1, level = 'easy', p, land, now = {} }) {
+function coach(g, { r = 1, level = 'easy', p, land, now = {}, road = null }) {
   const turn = g.age ?? g.turn; // 시작한 지 몇 턴째인지. 늦은 시대에 시작하면 게임 속 턴 숫자와 달라요
   const out = [], put = x => x && out.push(x), add = (id, t, how, why) => out.push({ id, t, how, why }), has = i => g.built[i] || 0;
   const tough = level === 'hard' || level === 'top' || now.mp, settler = g.making.find(m => m.item === 'UNIT_SETTLER');
@@ -33,13 +38,17 @@ function coach(g, { r = 1, level = 'easy', p, land, now = {} }) {
   if (!g.cities) { if (land?.settle.length) put(land.settle[0]); else add('found', '첫 도시를 펴요', '개척자를 누르고 짙은 초록 칸에서 B를 눌러요. 3턴 안에 펴는 게 좋아요.', '도시가 없는 동안에는 아무것도 자라지 않아요.'); }
   const idle = g.idle?.[0];
   if (idle) {
-    const early = idle.capital && turn <= 60 * r && !now.late ? nextBuild(g, p) : '', pick = early || (!p.rome && !idle.capital ? '기념비' : '');
-    add('idle', pick ? `${idle.name}에서 ${josa(pick, '을', '를')} 만들어요` : `${idle.name}에서 만들 걸 골라요`, `오른쪽 아래 [생산 선택|Choose Production]을 누르고 목록에서 ${pick ? josa(pick, '을', '를') : '특수지구나 건설자를'} 골라요.`,
-      early ? p.buildWhy : pick ? '문화가 나와서 땅이 빨리 넓어지고 사회 제도도 빨라져요.' : '생산을 비워 두면 그만큼 손해예요.');
+    const early = idle.capital && turn <= 60 * r && !now.late ? nextBuild(g, p) : '', item = early ? '' : cityPick(idle, road, g);
+    const pick = early || (item ? thing(item, idle.can[item]) : !p.rome && !idle.capital && !idle.can ? '기념비' : ''), goal = item && road?.list.find(x => !x.ok && x.want?.includes(item));
+    add('idle', pick ? `${idle.name}에서 ${withJosa(pick, '을', '를')} 만들어요` : `${idle.name}에서 만들 걸 골라요`, `오른쪽 아래 [생산 선택|Choose Production]을 누르고 목록에서 ${pick ? withJosa(pick, '을', '를') : '특수지구나 건설자를'} 골라요.`,
+      early ? p.buildWhy : goal ? `${VICTORY[road.goal].name}로 가는 길이에요. 할 일: ${goal.t}` : pick === '기념비' ? '문화가 나와서 땅이 빨리 넓어지고 사회 제도도 빨라져요.' : pick ? '지금 이 도시에서 지을 수 있는 것 중에 제일 쓸모가 커요.' : '생산을 비워 두면 그만큼 손해예요.');
   }
   const next = g.known ? p.tech.find(t => !g.known.includes(techKey(t))) : p.tech[g.techs];
-  if (g.noTech && now.mixed) add('tech', '연구를 골라요', '오른쪽 아래 [연구 선택|Choose Research]을 누르고, 내 땅의 자원을 쓸 수 있게 해 주는 것부터 골라요.', '연구 순서가 섞인 판이라 지금 고를 수 있는 게 판마다 달라요.');
+  const way = wayTo(road, g, 'T'), wayC = wayTo(road, g, 'C');
+  if (g.noTech && way && (now.mixed || !next)) add('tech', `연구는 ${pair(TECHS, way.next)}`, `오른쪽 아래 [연구 선택|Choose Research]을 누르고 ${withJosa(pair(TECHS, way.next), '을', '를')} 골라요.`, way.next === way.goal ? `${VICTORY[road.goal].name}에 바로 필요한 기술이에요.` : `${pair(TECHS, way.goal)} 쪽으로 가는 길이에요. ${VICTORY[road.goal].name}에 필요해요.`);
+  else if (g.noTech && now.mixed) add('tech', '연구를 골라요', '오른쪽 아래 [연구 선택|Choose Research]을 누르고, 내 땅의 자원을 쓸 수 있게 해 주는 것부터 골라요.', '연구 순서가 섞인 판이라 지금 고를 수 있는 게 판마다 달라요.');
   else if (g.noTech && next) add('tech', `연구는 ${next}`, `오른쪽 아래 [연구 선택|Choose Research]을 누르고 ${josa(next.replace(/\(.*/, ''), '을', '를').replace(/^(.*)(을|를)$/, `${next}$2`)} 골라요.`, '내 땅에 있는 자원과 산을 보고 고른 순서예요.');
+  if (g.noCivic) { const c = wayC || (g.ways?.C.POLITICAL_PHILOSOPHY && { goal: 'POLITICAL_PHILOSOPHY', next: g.ways.C.POLITICAL_PHILOSOPHY }); if (c) add('culture', `사회 제도는 ${pair(CIVICS, c.next)}`, `오른쪽 아래 [사회 제도 선택|Choose Civic]을 누르고 ${withJosa(pair(CIVICS, c.next), '을', '를')} 골라요.`, c.next === c.goal ? '지금 가려는 길에 바로 필요해요.' : `${pair(CIVICS, c.goal)} 쪽으로 가는 길이에요.`); }
   if (g.gold < 0 || g.goldPer < 0) add('gold', '골드가 줄고 있어요', '안 쓰는 유닛을 지우거나, 남는 사치 자원을 다른 문명에 팔아요.', `지금 ${g.gold}골드인데 턴마다 ${g.goldPer}씩 바뀌어요. 바닥나면 유닛이 사라져요.`);
   if (g.cities && waiting > 0) { if (land?.settle.length) put(land.settle[0]); else add('settle', '개척자가 기다리고 있어요', '첫 도시에서 4~6칸 떨어진 짙은 초록 칸으로 데려가서 도시를 펴요. 지킬 유닛도 같이 보내요.', '개척자를 세워 두면 그만큼 도시가 늦어져요.'); }
   if (g.newCivic) add('civic', g.civics === 1 ? '정책 카드를 꽂아요' : '정책 카드를 다시 봐요', g.civics === 1 ? 'F7을 눌러 규율(Discipline)과 도시 계획(Urban Planning)을 꽂아요.' : 'F7을 눌러 지금 만드는 것에 맞는 카드로 바꿔요.', '사회 제도를 막 끝내서 이번 턴에는 공짜로 바꿀 수 있어요.');
@@ -67,6 +76,9 @@ function coach(g, { r = 1, level = 'easy', p, land, now = {} }) {
   const want = [[100, 5], [60, 3], [30, 2]].find(([t]) => turn > t * r);
   if (want && g.cities < want[1] && !settler && !(waiting > 0)) add('more', '개척자를 하나 더 뽑아요', '생산력이 제일 좋은 도시에서 개척자를 골라요.', `이때쯤 도시가 ${want[1]}개면 좋은데 지금 ${g.cities}개예요. ${p.rome ? '로마는 새 도시마다 기념비가 공짜예요.' : '도시가 많을수록 강해져요.'}`);
   if (turn > 50 * r && !Object.keys(g.built).some(i => /^DISTRICT/.test(i)) && !g.making.some(m => /^DISTRICT/.test(m.item))) add('campus', '첫 특수지구를 지어요', '문자(Writing)를 연구했다면 도시에서 캠퍼스를 골라요. 산 옆에 숫자가 큰 칸이 좋아요.', '특수지구는 늦게 지을수록 비싸져요.');
+  // 급한 게 적으면, 승리까지 가는 길에서 지금 할 일을 보여 줘요
+  const step = road?.now;
+  if (step && turn > 30 * r && !out.some(x => x.id === step.id || x.id === 'more' && step.id === 'city')) add('road', step.t, step.how, `${step.why} (${VICTORY[road.goal].name} ${road.count + 1}/${road.list.length}단계)`);
   if (!out.length) add('ok', '지금 순조로워요', '하던 대로 생산과 연구를 이어 가요. 오른쪽 아래 둥근 버튼이 시키는 일만 해도 돼요.', '급하게 손볼 곳이 안 보여요.');
   return out.slice(0, 3);
 }
