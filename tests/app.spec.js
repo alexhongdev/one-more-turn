@@ -210,7 +210,7 @@ const LAND = { rows: [...Array(5).fill('g'.repeat(20)), 'gggggggggggggoggggg' + 
 async function overlay(page) {
   await page.addInitScript(() => {
     window.modState = 'none';
-    window.overlay = { onGame: f => { window.sendGame = f; }, onLand: f => { window.sendLand = f; }, fold() {}, close() {}, drag: w => (window.drags ||= []).push(w), mod: a => { if (a === 'install') window.modState = 'ok'; if (a === 'remove') window.modState = 'none'; return Promise.resolve(window.modState); } };
+    window.overlay = { onGame: f => { window.sendGame = f; }, onLand: f => { window.sendLand = f; }, fold() {}, close() {}, size: n => { window.zoomed = n; }, auto: a => { if (a !== 'state') (window.autos ||= []).push(window.autoState = a); return Promise.resolve(window.autoState || 'off'); }, drag: w => (window.drags ||= []).push(w), mod: a => { if (a === 'install') window.modState = 'ok'; if (a === 'remove') window.modState = 'none'; return Promise.resolve(window.modState); } };
   });
   await page.setViewportSize({ width: 360, height: 720 }); await page.goto(AT.prod);
 }
@@ -313,3 +313,48 @@ test('카드를 읽는 중에 게임 소식이 와도 카드가 안 닫힌다', 
   await page.evaluate(s => window.sendLand(s), await see({ ...LAND, me: { units: [{ type: 'SETTLER', x: 10, y: 6, left: 2, max: 2 }] } }));
   await expect(page.locator('#link')).toContainText('땅도 보는 중'); await expect(page.locator('details').first()).toHaveAttribute('open', '');
 });
+const HOME = { key: 'LOC_CITY_NAME_A', name: 'A', x: 12, y: 6, pop: 4, housing: 9, amenity: 1, capital: true, making: 'UNIT_SCOUT', turns: 3 }, TWO = [HOME, { ...HOME, key: 'LOC_CITY_NAME_B', name: 'B', x: 8, y: 7, capital: false }];
+test('게임을 끄거나 시작 화면으로 나가면 처음 상태로 돌아가고, 저장한 판을 불러오면 고른 것을 돌려준다', async ({ page }) => {
+  await overlay(page); const send = async w => page.evaluate(s => window.sendLand(s), w && await see({ ...LAND, civ: 'KOREA', ...w })), city = { me: { cities: [HOME], tech: 'TECH_MINING' } }, turn = page.locator('#turn');
+  await send({ turn: 40, ...city }); await expect(turn).toHaveValue('40'); await page.click('nav a[href="#notes"]'); await page.fill('#draft', '남길 메모'); await page.click('[data-act=add]');
+  await page.click('nav a[href="#victory"]'); await page.click('[data-goal=cul]'); await page.click('nav a[href="#guide"]'); const box = page.locator('.todo input:not(:checked)').first(), id = await box.getAttribute('id'); await box.check();
+  // 나가면: 턴, 추천, 문명, 체크가 처음으로. 메모는 남아요
+  await send(null); await expect(turn).toHaveValue('1'); await expect(page.locator('#live')).toBeHidden(); await expect(page.locator('#link')).toHaveText('문명 6을 기다리는 중'); await expect(page.locator('.step h2')).toHaveText('새 게임 만들기'); await expect(page.locator('#sub')).toContainText('로마 · 족장');
+  await page.click('nav a[href="#guide"]'); await expect(page.locator('.todo input:checked')).toHaveCount(0); await page.click('nav a[href="#notes"]'); await expect(page.locator('.notes li')).toContainText('남길 메모');
+  await page.reload(); await expect(turn).toHaveValue('1');
+  // 그 판을 다시 불러오면 고른 승리와 체크가 돌아와요
+  await send({ turn: 38, ...city }); await expect(page.locator('#auto-set')).toHaveCount(0); await page.click('nav a[href="#guide"]'); await expect(page.locator('#auto-set')).toContainText('노리는 승리: 문화 승리'); await expect(page.locator('#' + id)).toBeChecked();
+  // 프로그램을 끈 채로 판이 끝났어도, 켤 때 처음 상태예요
+  await page.reload(); await expect(turn).toHaveValue('1');
+  // 새 판을 시작하면 지난 판에서 고른 건 안 따라와요
+  await send({ turn: 1, me: { units: [SETTLER] } }); await expect(page.locator('#auto-set')).toContainText('추천 승리'); await send(null); await send({ turn: 39, ...city }); await expect(page.locator('#auto-set')).toContainText('추천 승리');
+});
+test('놓치기 쉬운 것을 알려 준다', async ({ page }) => {
+  await overlay(page); const live = page.locator('#live'), me = { cities: TWO, units: ['WARRIOR', 'SLINGER', 'BUILDER', 'SCOUT'].map((type, i) => ({ type, x: 9 + i, y: 7, left: 2, max: 2 })), tech: 'TECH_MINING', gold: 50, goldPer: 5 };
+  const send = async (needs, o = {}) => page.evaluate(s => window.sendLand(s), await see({ ...LAND, civ: 'KOREA', turn: 28, me: { ...me, needs, ...o } }));
+  await send({ faith: true, governor: 'appoint', envoys: 2 }); await expect(live.locator('li b')).toHaveText(['종교관(Pantheon)을 골라요', '총독(Governor)을 임명해요', '사절(Envoy)을 2명 보내요']); await expect(live).toContainText('종교 정착지(Religious Settlements)');
+  await send({ era: { score: 8, dark: 11, golden: 22, countdown: 9 } }); await expect(live).toContainText('3점 모자라요'); await expect(live).toContainText('약 10턴 뒤');
+  await send({ era: { score: 8, dark: 11, golden: 22, min: 80 } }); await expect(live).not.toContainText('모자라요'); // 아직 멀었으면 조용히
+  await send({ era: { score: 19, dark: 11, golden: 22, countdown: 9 } }); await expect(live).toContainText('3점이면 황금기');
+  await send({ routes: [2, 1] }); await expect(live).toContainText('교역로'); await expect(live).toContainText('1개 더 돌릴 수 있어요');
+  await send({ routes: [2, 1] }, { cities: [{ ...HOME, making: 'UNIT_TRADER' }, TWO[1]] }); await expect(live).not.toContainText('더 돌릴 수'); // 이미 상인을 만드는 중
+});
+test('접어도 제일 급한 추천 하나는 보인다', async ({ page }) => {
+  await overlay(page); await page.evaluate(s => window.sendLand(s), await see({ ...LAND, turn: 1, me: { units: [SETTLER] } })); const one = page.locator('#top1'); await expect(one).toBeHidden();
+  await page.click('[data-win=fold]'); await expect(one).toHaveText('1턴 개척자(Settler)를 오른쪽으로 2칸 옮겨서 도시를 펴요'); await expect(page.locator('#turnbar')).toBeHidden(); await expect(page.locator('#live')).toBeHidden();
+  const r = await one.boundingBox(); expect(r.y + r.height).toBeLessThanOrEqual(92); // 접은 창 높이 안에 다 들어와요
+  await page.evaluate(s => window.sendLand(s), await see({ ...LAND, turn: 2, me: { units: [{ ...SETTLER, x: 12 }] } })); await expect(one).toHaveText('2턴 지금 자리에 바로 도시를 펴요');
+  await page.evaluate(() => window.sendLand(null)); await expect(one).toBeHidden(); await expect(page.locator('#turnbar')).toBeVisible();
+  await page.click('[data-win=fold]'); await expect(one).toBeHidden();
+});
+test('프로그램 설정: 같이 켜기, 글자 크기, 창 비침', async ({ page }) => {
+  await overlay(page); await page.click('[data-win=setup]'); const box = page.locator('#with-game'); await expect(page.locator('#view h2').first()).toHaveText('프로그램 설정'); await expect(page.getByLabel('문명 6 실행하면 자동으로 켜짐')).not.toBeChecked();
+  expect(await page.evaluate(() => window.autos)).toBe(undefined); // 누르기 전에는 등록하지 않아요
+  await box.check(); await expect(page.locator('#view')).toContainText('완전히 끄려면'); await expect(box).toBeChecked(); await box.uncheck(); await expect(box).not.toBeChecked(); expect(await page.evaluate(() => window.autos)).toEqual(['on', 'off']);
+  await page.selectOption('#size', '1.3'); await page.selectOption('#clear', '0.8'); expect(await page.evaluate(() => [window.zoomed, getComputedStyle(document.documentElement).opacity])).toEqual(['1.3', '0.8']);
+  await page.reload(); await expect(page.locator('#size')).toHaveValue('1.3'); expect(await page.evaluate(() => [window.zoomed, getComputedStyle(document.documentElement).opacity])).toEqual(['1.3', '0.8']);
+  await page.click('[data-win=setup]'); await expect(page.locator('.step')).toBeVisible();
+  // 제일 큰 글자(창이 277칸처럼 보임)에서도 옆으로 안 넘쳐요
+  await page.setViewportSize({ width: 277, height: 520 }); for (const t of ['first', 'guide', 'land', 'victory', 'cards', 'notes', 'setup']) { await page.goto(AT.prod + '#' + t); expect(await page.evaluate(() => document.documentElement.scrollWidth), t).toBeLessThanOrEqual(277); }
+});
+test('웹사이트에는 프로그램 설정이 안 나온다', async ({ page }) => { await page.goto(AT.prod + '#setup'); await expect(page.locator('#view h2').first()).toHaveText('판 설정'); await expect(page.locator('#with-game')).toHaveCount(0); });

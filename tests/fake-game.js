@@ -12,7 +12,7 @@ const names = {
   terrains: ['GRASS', 'PLAINS', 'DESERT', 'TUNDRA'].flatMap(t => ['', '_HILLS', '_MOUNTAIN'].map(k => `TERRAIN_${t}${k}`)).concat('TERRAIN_COAST'),
   features: ['FEATURE_FOREST'], improvements: ['IMPROVEMENT_GOODY_HUT', 'IMPROVEMENT_BARBARIAN_CAMP', 'IMPROVEMENT_PLANTATION'],
   resources: Object.entries(KIND).map(([r, k]) => ({ ResourceType: 'RESOURCE_' + r, ResourceClassType: 'RESOURCECLASS_' + k })),
-  units: ['SETTLER', 'WARRIOR', 'SCOUT', 'BUILDER', 'SLINGER'].map(u => ({ UnitType: 'UNIT_' + u, FoundCity: u === 'SETTLER' })),
+  units: ['SETTLER', 'WARRIOR', 'SCOUT', 'BUILDER', 'SLINGER', 'TRADER'].map(u => ({ UnitType: 'UNIT_' + u, FoundCity: u === 'SETTLER' })),
   techs: ['TECH_MINING', 'TECH_POTTERY', 'TECH_IRRIGATION', 'TECH_ANIMAL_HUSBANDRY'],
 };
 

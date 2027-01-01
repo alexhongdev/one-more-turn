@@ -52,6 +52,26 @@ test('이번 판의 설정을 읽는다', async () => {
     .toMatchObject({ last: 0, first: 50, era: 'MEDIEVAL', calm: true, modes: ['HEROES', 'TREE_RANDOMIZER'], vic: ['CULTURE'] });
   expect((await read({ victories: [] })).vic).toEqual(['NONE']);
 });
+test('놓치기 쉬운 내 일을 읽는다: 교역로, 사절, 총독, 종교관, 시대 점수', async () => {
+  const read = async (needs, o = {}) => { const g = await play(world({ ...start, ...o, me: { ...start.me, needs } })), r = reader(); for (const l of await g.lines()) r.line(l); expect(r.state.errors).toEqual([]); expect(await g.cheats()).toBe(''); return r.state.needs; };
+  expect(await read(undefined)).toEqual({ trade: 0, envoy: 0, gov: '', god: false, era: null });
+  expect(await read({ routes: [3, 1], envoys: 2, governor: 'appoint', faith: true, era: { score: 7, dark: 11, golden: 22, countdown: 8 } })).toEqual({ trade: 2, envoy: 2, gov: 'appoint', god: true, era: { score: 7, dark: 11, golden: 22, left: 9 } });
+  // 줄 도시국가를 아직 못 만났거나, 종교관을 이미 골랐거나, 마지막 시대면 말하지 않아요. 시대가 언제 끝날지 모르면 제일 이른 때를 적어요
+  expect(await read({ envoys: 2, nobody: true, governor: 'promote', pantheon: 4, faith: true, era: { score: 7, dark: 11, golden: 22, final: true } })).toEqual({ trade: 0, envoy: 0, gov: 'promote', god: false, era: null });
+  expect((await read({ era: { score: 7, dark: 11, golden: 22, min: 60 } }, { turn: 20 })).era.left).toBe(40); expect((await read({ era: { score: 7, dark: 11, golden: 22, min: 60 } }, { turn: 70 })).era.left).toBe(10);
+});
+test('시작 화면으로 나가면 판이 끝난 걸 안다', async () => {
+  const g = await play(world(start)), r = reader(), feed = async () => { let hit = false; for (const l of await g.lines()) hit = r.line(l) || hit; return hit; };
+  await feed(); expect(r.state.units).toHaveLength(1); expect(r.menu).toBe(false);
+  await g.run('shutdown()'); expect(await feed()).toBe(true); expect(r.state).toBe(null); expect(r.menu).toBe(true);
+  expect(r.line('JoiningRoom: OnFinishedGameplayContentConfigure() g_waitingForContentConfigure=true')).toBe(false); // 이미 알아요
+  // 모드가 마지막 줄을 못 적어도, 시작 화면이 적는 줄로 알아요. 내 도시나 다른 글에 그 말이 있어도 안 속아요
+  const n = await play(world(start)); for (const l of await n.lines()) r.line(l); expect(r.menu).toBe(false); expect(r.state.units).toHaveLength(1);
+  expect(r.line('Map Script: MainMenu: 1')).toBe(false); expect(r.state.units).toHaveLength(1);
+  expect(r.line('AdvancedSetup: Building Game Setup')).toBe(true); expect(r.state).toBe(null);
+  // 모드 없이 하는 판도 게임 화면이 열리면 다시 기다려요
+  expect(r.line('InGame: Loading InGame UI - x')).toBe(true); expect(r.menu).toBe(false); expect(r.state).toBe(null);
+});
 test('번갈아 하는 판에서는 꺼져 있고, 게임을 끄면 깨끗이 빠진다', async () => {
   const off = await play(world({ ...start, hotseat: true })), lines = await off.lines(), r = reader();
   expect(lines).toHaveLength(1); r.line(lines[0]); expect(r.state.on).toBe(false);

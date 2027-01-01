@@ -161,6 +161,11 @@ local function playerOf(data, mine)
 		return setmetatable(player, { __index = function(_, k) CHEATS[#CHEATS + 1] = "other player " .. k end })
 	end
 	player.GetUnits = function() return members(units) end
+	local need = data.needs or {}
+	player.GetTrade = function() return { GetOutgoingRouteCapacity = function() return (need.routes or { 0, 0 })[1] end, GetNumOutgoingRoutes = function() return (need.routes or { 0, 0 })[2] end } end
+	player.GetInfluence = function() return { GetTokensToGive = function() return need.envoys or 0 end, CanGiveInfluence = function() return need.nobody ~= true end } end
+	player.GetGovernors = function() return { CanAppoint = function() return need.governor == "appoint" end, CanPromote = function() return need.governor ~= nil end } end
+	player.GetReligion = function() return { GetPantheon = function() return need.pantheon or -1 end, CanCreatePantheon = function() return need.faith == true end } end
 	player.GetTreasury = function() return { GetGoldBalance = function() return data.gold end, GetGoldYield = function() return data.goldPer end, GetTotalMaintenance = function() return 0 end } end
 	player.GetGrandStrategicAI = function() return { GetSettlementRecommendations = function(_, count)
 		if type(count) ~= "number" then error("how many recommendations?") end -- the real game's own screen always says how many
@@ -203,6 +208,16 @@ PlayerConfigurations = { [0] = {
 -- The game itself ---------------------------------------------------------
 Game = { GetLocalPlayer = function() return 0 end, GetCurrentGameTurn = function() return WORLD.turn end,
 	GetGameEndTurn = function() return WORLD.last + 1 end,
+	GetEras = function()
+		local era = (WORLD.players[1].needs or {}).era
+		if era == nil then return nil end -- the base game has no era score
+		local function mine(value) return function(_, id) if id ~= 0 then CHEATS[#CHEATS + 1] = "era of " .. tostring(id) end return value end end
+		return {
+			GetCurrentEra = function() return era.final and 8 or 0 end, GetFinalEra = function() return 8 end,
+			GetNextEraCountdown = function() return era.countdown or -1 end, GetCurrentEraMinimumEndTurn = function() return era.min or 0 end,
+			GetPlayerCurrentScore = mine(era.score), GetPlayerDarkAgeThreshold = mine(era.dark), GetPlayerGoldenAgeThreshold = mine(era.golden),
+		}
+	end,
 	IsVictoryEnabled = function(name) for _, v in ipairs(WORLD.victories) do if "VICTORY_" .. v == name then return true end end return false end,
 }
 GameConfiguration = {

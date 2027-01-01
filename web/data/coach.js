@@ -43,6 +43,11 @@ function coach(g, { r = 1, level = 'easy', p, land, now = {} }) {
   if (g.gold < 0 || g.goldPer < 0) add('gold', '골드가 줄고 있어요', '안 쓰는 유닛을 지우거나, 남는 사치 자원을 다른 문명에 팔아요.', `지금 ${g.gold}골드인데 턴마다 ${g.goldPer}씩 바뀌어요. 바닥나면 유닛이 사라져요.`);
   if (g.cities && waiting > 0) { if (land?.settle.length) put(land.settle[0]); else add('settle', '개척자가 기다리고 있어요', '첫 도시에서 4~6칸 떨어진 짙은 초록 칸으로 데려가서 도시를 펴요. 지킬 유닛도 같이 보내요.', '개척자를 세워 두면 그만큼 도시가 늦어져요.'); }
   if (g.newCivic) add('civic', g.civics === 1 ? '정책 카드를 꽂아요' : '정책 카드를 다시 봐요', g.civics === 1 ? 'F7을 눌러 규율(Discipline)과 도시 계획(Urban Planning)을 꽂아요.' : 'F7을 눌러 지금 만드는 것에 맞는 카드로 바꿔요.', '사회 제도를 막 끝내서 이번 턴에는 공짜로 바꿀 수 있어요.');
+  const need = g.needs || {}, era = need.era, warn = era && era.left <= 15 && era.score < era.dark;
+  if (need.god) add('god', '종교관을 골라요', '왼쪽 위 [종교|Religion] 단추를 눌러요. 고르기 어려우면 [종교 정착지|Religious Settlements]를 골라요. 개척자를 하나 공짜로 줘요.', '먼저 고른 문명이 가져가면 그건 못 골라요. 빨리 고를수록 좋은 게 남아 있어요.');
+  if (need.gov) add('gov', need.gov === 'appoint' ? '총독을 임명해요' : '총독을 키워요', need.gov === 'appoint' ? '왼쪽 위 [총독|Governors] 단추를 눌러요. 첫 총독은 핀갈라(Pingala)를 골라서 수도에 보내요.' : '왼쪽 위 [총독|Governors] 단추를 누르고, 제일 큰 도시에 있는 총독을 진급시켜요.', need.gov === 'appoint' ? '핀갈라가 있는 도시는 과학과 문화가 늘어요.' : '안 쓴 총독 진급이 남아 있어요.');
+  if (need.envoy > 0) add('envoy', `사절을 ${need.envoy}명 보내요`, '오른쪽 위 도시국가 단추를 눌러요. 과학 도시국가가 있으면 먼저 주고, 한 곳을 3명까지 채워요.', '사절 1, 3, 6명에서 보너스가 커져요. 갖고만 있으면 아무 일도 안 일어나요.');
+  if (warn) add('dark', `시대 점수가 ${era.dark - era.score}점 모자라요`, '부족 마을 찾기, 야만인 전초기지 없애기, 자연경관 발견, 고유 유닛 첫 생산으로 점수를 채워요.', `약 ${era.left}턴 뒤에 시대가 끝날 수 있어요. ${era.dark}점이 안 되면 암흑기라서 도시 충성도가 약해져요.`);
   if (g.cities && !shooter && !idle && !now.late && turn >= 10 * r && (!now.calm || tough)) add('slinger', settler ? '개척자보다 투석병을 먼저 뽑는 걸 추천해요' : '투석병을 하나 뽑아요', settler ? '도시를 누르고 생산을 투석병으로 바꿔요. 개척자에 쌓은 생산력은 없어지지 않고 남아 있어요.' : '도시의 다음 생산으로 투석병을 골라요.', `${now.calm ? '' : '이맘때부터 야만인이 늘어요. '}전사가 개척자를 따라가면 도시를 지킬 유닛이 없어요.${now.mp ? ' 사람은 AI보다 일찍 쳐들어올 수 있어요.' : tough ? ' 이 난이도에서는 이웃도 일찍 쳐들어올 수 있어요.' : ''}`);
   if (g.cities) put(land?.build);
   if (turn <= 50 * r) put(land?.hut);
@@ -52,6 +57,8 @@ function coach(g, { r = 1, level = 'easy', p, land, now = {} }) {
     if (g.gold >= price) add('buy', '골드로 건설자를 사요', `도시를 누르고 골드로 사기에서 건설자를 골라요. 약 ${price}골드예요.`, `지금 ${g.gold}골드가 있어요. 땅을 세 칸 개발하면 식량과 생산력이 바로 늘어요.`);
     else if (turn >= 15 * r && !idle) add('builder', '건설자를 뽑아요', '다음 생산으로 건설자를 골라요. 사치 자원부터 개발해요.', '아직 개발한 땅이 없어요. 세 칸을 개발하면 장인 정신 연구도 빨라져요.');
   }
+  if (need.trade > 0 && g.cities > 1 && !g.making.some(m => m.item === 'UNIT_TRADER')) add('trade', '교역로가 비어 있어요', '쉬는 상인이 있으면 눌러서 교역로를 시작하고, 없으면 도시에서 상인을 만들어요. 새 도시에서 큰 도시로 보내면 새 도시가 빨리 커요.', `교역로를 ${need.trade}개 더 돌릴 수 있어요. 비워 두면 그만큼 손해예요.`);
+  if (era && !warn && era.left <= 15 && era.score >= era.dark && era.golden > era.score && era.golden - era.score <= 5) add('golden', `시대 점수 ${era.golden - era.score}점이면 황금기예요`, '부족 마을 찾기, 야만인 전초기지 없애기, 자연경관 발견으로 점수를 조금만 더 모아요.', `약 ${era.left}턴 뒤에 시대가 끝날 수 있어요. 황금기에는 도시 충성도가 올라가고 보너스를 하나 골라요.`);
   if (!land && has('UNIT_BUILDER') && g.improved < 3) add('improve', `땅을 ${3 - g.improved}칸 더 개발해요`, '건설자를 자원이 있는 칸으로 보내고 오른쪽 아래 시설 버튼을 눌러요.', '세 칸을 채우면 장인 정신(Craftsmanship) 연구가 확 당겨져요.');
   if (!g.known && g.newTech && next && !now.mixed) add('tech', '다음 연구를 골라요', `추천 순서로는 ${next} 차례예요. 이미 했다면 그다음 걸 골라요.`, '기술 하나를 막 끝냈어요.');
   if (g.full?.length) add('full', `${g.full[0].name}에 집이 모자라요`, p.rome ? '곡창이나 농장을 지어요. 공학(Engineering)을 연구했으면 목욕탕이 제일 좋아요.' : '곡창이나 농장을 지어요. 공학(Engineering)을 연구했으면 송수로도 좋아요.', `인구가 ${g.full[0].pop}인데 주거공간이 ${Math.floor(g.full[0].housing)}이라 더 늘기 어려워요.`);

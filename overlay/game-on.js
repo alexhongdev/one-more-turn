@@ -13,7 +13,8 @@ const isOn = (name = process.env.CIV6_EXE) => new Promise(done => {
 });
 
 // 게임 소식을 화면에 보낼지 정하는 문이에요. send(이름, 내용) 에서 내용이 null 이면 "지금은 연결 안 됨"이에요.
-function gate(send, ask = isOn) {
+// turned(지금, 조금 전) 은 게임이 켜지거나 꺼질 때 한 번씩 불러요.
+function gate(send, ask = isOn, turned = () => {}) {
   const last = {};
   let on, met = false; // on: 아직 안 물어봤으면 undefined.  met: 게임이 켜진 걸 본 적이 있는지
   const put = (k, x) => { last[k] = x; send(k, x); };
@@ -23,6 +24,7 @@ function gate(send, ask = isOn) {
     if (now === null) on ??= null; else { on = now; met ||= now; }
     if (on === false && was !== false) for (const k of Object.keys(last)) { delete last[k]; send(k, null); } // 지난 판 이야기예요
     else if (was === undefined) again();
+    if (on !== was && on !== null) turned(on, was === true);
   }
   async function tell(k, x) {
     if (on === undefined) { last[k] = x; return; }
@@ -30,7 +32,7 @@ function gate(send, ask = isOn) {
     if (on === false && met) { await check(); if (!on) return; }
     put(k, x);
   }
-  return { last, again, check, tell };
+  return { last, again, check, tell, get on() { return on; } };
 }
 
 module.exports = { gate, isOn };

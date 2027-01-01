@@ -4,7 +4,7 @@ const { spawn } = require('node:child_process');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const { world, play } = require('./fake-game.js');
 // CIV6_EXE: 이 이름의 프로그램이 켜져 있으면 게임이 켜진 걸로 봐요. 오버레이 자신(electron)은 늘 켜져 있어요.
-const open = (dir, env = {}) => _electron.launch({ args: [...(process.platform === 'linux' ? ['--no-sandbox'] : []), path.resolve('overlay/main.js')], env: { ...process.env, CIV6_LOGS: dir, CIV6_EXE: 'electron', CIV6_HOME: path.join(dir, 'game'), OMT_DATA: path.join(dir, 'data'), ...env } });
+const open = (dir, env = {}, more = []) => _electron.launch({ args: [...(process.platform === 'linux' ? ['--no-sandbox'] : []), path.resolve('overlay/main.js'), ...more], env: { ...process.env, CIV6_LOGS: dir, CIV6_EXE: 'electron', CIV6_HOME: path.join(dir, 'game'), OMT_DATA: path.join(dir, 'data'), ...env } });
 
 test('모드를 넣고 게임을 켜면, 땅을 보고 개척자 자리를 바로 알려 준다', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'omt-')), log = path.join(dir, 'Lua.log'); fs.mkdirSync(path.join(dir, 'game'));
@@ -90,4 +90,34 @@ test('게임이 꺼져 있으면 지난 판을 안 보여 주고, 켜면 연결�
     await page.waitForTimeout(11000); await expect(link).toHaveText('게임과 연결됨'); // 켜진 걸 한 번 확인할 시간
     game.kill(); await expect(link).toHaveText('문명 6을 기다리는 중', { timeout: 20000 }); await expect(page.locator('#live')).toBeHidden();
   } finally { game?.kill(); await app.close(); }
+});
+
+test('문명 6을 켜면 창이 나오고, 끄면 들어가서 다시 기다린다', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'omt-')), log = path.join(dir, 'Lua.log'), exe = path.join(dir, `omt-auto-${process.pid}${process.platform === 'win32' ? '.exe' : ''}`), login = path.join(dir, 'data', 'login.json');
+  const [from, args] = process.platform === 'linux' ? ['/bin/sleep', ['120']] : [process.execPath, ['-e', 'setTimeout(() => {}, 120000)']]; fs.copyFileSync(from, exe); fs.mkdirSync(path.join(dir, 'data')); fs.writeFileSync(login, '{}');
+  const app = await open(dir, { CIV6_EXE: path.basename(exe, '.exe') }, ['--wait']); let game;
+  const windows = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length), keys = () => app.evaluate(() => global.took || 0);
+  const start = turn => { game = spawn(exe, args, { stdio: 'ignore' }); fs.writeFileSync(log, `X: OMT|1|S|0|on\nX: OMT|1|B|1|${turn}\nX: OMT|1|G|1|civ=CIVILIZATION_KOREA;speed=GAMESPEED_STANDARD\nX: OMT|1|E|1|1\n`); };
+  try {
+    // 컴퓨터를 켠 것처럼: 창도 단축키도 없이 기다려요
+    // 단축키는 이 컴퓨터의 진짜 오버레이가 이미 쓰고 있을 수 있어서, 달라고 한 횟수를 세요
+    await app.evaluate(({ globalShortcut }) => { const { register, unregisterAll } = globalShortcut; global.took = 0; globalShortcut.register = (...a) => { global.took++; return register.apply(globalShortcut, a); }; globalShortcut.unregisterAll = () => { global.took = 0; unregisterAll.call(globalShortcut); }; });
+    await new Promise(r => setTimeout(r, 3500)); expect(await windows()).toBe(0); expect(await keys()).toBe(0);
+    start(7); await expect.poll(windows, { timeout: 15000 }).toBe(1); let page = app.windows().at(-1) || await app.waitForEvent('window'); await expect(page.locator('#link')).toContainText('게임과 연결됨', { timeout: 10000 }); await expect(page.locator('#turn')).toHaveValue('7'); expect(await keys()).toBe(2);
+    await page.click('[data-win=setup]'); await expect(page.locator('#with-game')).toBeChecked();
+    // 시작 화면으로 나가면 처음 상태
+    fs.appendFileSync(log, 'X: OMT|1|S|0|end\n'); await expect(page.locator('#turn')).toHaveValue('1'); await expect(page.locator('#link')).toHaveText('문명 6을 기다리는 중');
+    // 게임을 끄면 창이 들어가고 프로그램은 남아 있어요
+    game.kill(); await expect.poll(windows, { timeout: 20000 }).toBe(0); expect(await keys()).toBe(0);
+    // 닫기를 눌러도 꺼지지 않고 다음 게임을 기다려요
+    start(9); const next = app.waitForEvent('window', { timeout: 15000 }); page = await next; await expect(page.locator('#turn')).toHaveValue('9', { timeout: 10000 }); await page.click('[data-win=close]').catch(() => {}); await expect.poll(windows).toBe(0); expect(app.process().exitCode).toBe(null);
+  } finally { game?.kill(); await app.close(); }
+});
+test('자동으로 켜짐을 끄면 시작 목록에서 빠지고, 닫기가 프로그램을 완전히 끈다', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'omt-')), login = path.join(dir, 'data', 'login.json'), app = await open(dir), page = await app.firstWindow();
+  await page.click('[data-win=setup]'); const box = page.locator('#with-game'); await expect(box).not.toBeChecked(); expect(fs.existsSync(login)).toBe(false); // 누르기 전에는 아무것도 등록하지 않아요
+  await box.check(); await expect.poll(() => fs.existsSync(login)).toBe(true); await page.selectOption('#size', '1.3'); await expect.poll(() => page.evaluate(() => innerWidth)).toBeLessThan(300);
+  await page.click('[data-win=fold]'); const height = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBounds().height); await expect.poll(height).toBe(120); await page.click('[data-win=fold]'); await expect.poll(height).toBeGreaterThan(300);
+  if (process.env.SHOT4) await page.screenshot({ path: process.env.SHOT4 });
+  await box.uncheck(); await expect.poll(() => fs.existsSync(login)).toBe(false); const gone = new Promise(r => app.process().once('exit', r)); await page.click('[data-win=close]').catch(() => {}); await gone;
 });

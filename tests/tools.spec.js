@@ -107,6 +107,11 @@ test('게임이 꺼져 있으면 지난 판 기록을 안 보여 주고, 켜져 
   const unknown = make(null); unknown.tell('game', now); await unknown.check(); expect(unknown.sent).toEqual([['game', now]]); // 확인을 못 하면 막지 않아요
   const missed = make(false); missed.tell('game', old); await missed.check(); await missed.tell('game', now); expect(missed.sent.at(-1)).toEqual(['game', now]); // 게임 이름이 달라도 새 기록이 생기면 켜진 거예요
 });
+test('게임이 켜지고 꺼지는 순간을 한 번씩만 알려 준다', async () => {
+  const answers = [false, false, true, true, null, true, false, false], turns = []; const g = gate(() => {}, async () => answers.shift(), (on, was) => turns.push([on, was]));
+  while (answers.length) await g.check();
+  expect(turns).toEqual([[false, false], [true, false], [false, true]]); expect(g.on).toBe(false); // 잠깐 확인을 못 해도(null) 꺼진 걸로 안 봐요
+});
 test('켜져 있는 프로그램을 진짜로 찾아낸다', async () => {
   const [name, args] = process.platform === 'win32' ? ['ping', ['-n', '20', '127.0.0.1']] : ['sleep', ['20']], p = spawn(name, args, { stdio: 'ignore' });
   try { await expect.poll(() => isOn(name)).toBe(true); expect(await isOn('omt-no-such-game')).toBe(false); } finally { p.kill(); }

@@ -186,7 +186,8 @@ html.mini{color-scheme:dark;background:transparent;height:100%;overflow:hidden;f
 #win{position:sticky;top:0;z-index:6;height:42px;display:flex;align-items:center;gap:6px;padding:6px 8px 6px 14px;background:#0a3f47;color:#d5eae8;font-size:13px;cursor:grab}
 #win i{font-style:normal;opacity:.6}.moving,.moving *{cursor:grabbing!important;user-select:none}
 .mini{user-select:none}.mini input,.mini textarea,.mini .notes span{user-select:text}
-#win span{flex:1}
+#win span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+html.mini{opacity:var(--clear,1)}
 #win button{min-height:30px;padding:0 10px;font-size:13px;background:transparent;border-color:#ffffff4d;color:#fff}
 .mini #turnbar .in{padding:4px 10px;gap:8px}
 .mini #turn{font-size:30px;height:38px;line-height:38px}
@@ -200,7 +201,9 @@ html.mini{color-scheme:dark;background:transparent;height:100%;overflow:hidden;f
 .mini .todo label{padding:10px 0;gap:10px}.mini .todo b{font-size:16px}.mini .todo span span{font-size:14px}
 .mini summary{padding-block:10px;font-size:15px}.mini summary::after{top:16px}
 .mini #q{margin-top:10px;min-height:42px;font-size:16px}
-.folded nav,.folded main,.folded #envbar{display:none}
+.folded nav,.folded main,.folded #envbar,.folded #win [data-win=setup]{display:none}
+/* 접었을 때는 제일 급한 추천 하나만 턴 자리에 보여요 */
+#top1{display:none}.folded #top1:not([hidden]){display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;margin:5px 14px 0;font-size:14px;line-height:1.35;color:#fff}.folded #top1:not([hidden])~#turnbar{display:none}#top1 b{color:#ffb19c}
 .mini #win:not([hidden])~#turnbar{top:42px}.mini main{scroll-margin-top:96px}
 .mini #live{margin:10px 12px 0;padding:12px 14px}.mini #live li{padding:8px 0}.mini #live li b{font-size:16px}.mini #live .now{font-size:13px}.folded #live{display:none}
 .mini #linkbox .linkbox{margin:10px 12px 0;padding:12px 14px}.mini .linkbox h3{font-size:16px}.mini .linkbox{font-size:14px}.folded #linkbox{display:none}

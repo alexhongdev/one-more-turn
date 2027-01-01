@@ -7,7 +7,7 @@ const { StringDecoder } = require('node:string_decoder');
 const TAG = 'OMT|1|';
 const fresh = on => ({
   on, turn: 0, civ: '', speed: '', diff: '', rules: '', lang: '', w: 0, h: 0, north: 1, odd: 1, gold: null, goldPer: null,
-  mp: false, vic: null, last: 0, first: 1, era: '', calm: false, modes: [], units: [], cities: [], others: [], rec: [], techs: [], tech: '', civics: [], civic: '', plots: {}, errors: [],
+  mp: false, vic: null, last: 0, first: 1, era: '', calm: false, modes: [], needs: {}, units: [], cities: [], others: [], rec: [], techs: [], tech: '', civics: [], civic: '', plots: {}, errors: [],
 });
 const num = t => { const n = parseFloat(t); return Number.isFinite(n) ? n : 0; };
 const items = lines => lines.join(';').split(';').filter(Boolean).map(x => x.split(','));
@@ -29,6 +29,11 @@ const READ = {
     s.north = dy < 0 ? -1 : 1; s.odd = dx ? row : 1 - row;
   },
   M(s, lines) { [s.gold, s.goldPer] = lines[0].split(',').map(num); },
+  // 놓치기 쉬운 것: 빈 교역로 수, 보낼 사절 수, 총독(appoint 임명, promote 진급), 종교관, 시대 점수
+  N(s, lines) {
+    const n = Object.fromEntries(lines.join(';').split(';').map(x => x.split('='))), [score, dark, golden, left] = (n.era || '').split(' ').map(num);
+    s.needs = { trade: num(n.trade), envoy: num(n.envoy), gov: n.gov || '', god: n.god === '1', era: n.era ? { score, dark, golden, left } : null };
+  },
   U(s, lines) { s.units = items(lines).map(([type, x, y, left, max, founds, charges]) => ({ type, x: num(x), y: num(y), left: num(left), max: num(max), founds: founds === '1', charges: num(charges) })); },
   C(s, lines) { s.cities = items(lines).map(([key, name, x, y, pop, housing, amenity, capital, making, turns]) => ({ key, name, x: num(x), y: num(y), pop: num(pop), housing: num(housing), amenity: num(amenity), capital: capital === '1', making: making || '', turns: num(turns) })); },
   F(s, lines) { s.others = items(lines).map(([x, y, major]) => [num(x), num(y), num(major)]); },
@@ -49,18 +54,23 @@ const READ = {
 
 // 한 줄씩 먹이면, 한 보고가 끝날 때(E)마다 true 를 돌려줘요.
 function reader() {
-  let s = null, box = null;
+  let s = null, box = null, menu = false; // menu: 판이 끝나서 게임의 시작 화면에 있어요
+  const leave = () => { const was = menu; menu = true; s = box = null; return !was; };
   return {
-    get state() { return s; },
+    get state() { return s; }, get menu() { return menu; },
     line(l) {
-      const at = l.indexOf(TAG); if (at < 0) return false;
+      const at = l.indexOf(TAG);
+      // 시작 화면에만 있는 것들이 적은 줄이면 판에서 나온 거예요. 모드가 마지막 줄을 못 적고 끝나도 알 수 있어요
+      if (at < 0) { if (/^(MainMenu|JoiningRoom|AdvancedSetup):/.test(l)) return leave(); if (!menu || !/^InGame:/.test(l)) return false; menu = false; return true; }
       const [kind, , ...rest] = l.slice(at + TAG.length).split('|'), text = rest.join('|').trim();
+      if (kind === 'S' && text === 'end') return leave();
+      menu = false;
       if (kind === 'S') { s = fresh(text === 'on'); box = null; return true; } // 새 판을 켰거나 불러왔어요. 한 컴퓨터에서 번갈아 하는 판이면 꺼져 있어요
       if (kind === 'B') { box = { turn: num(text), kinds: {} }; return false; }
       if (!box) return false;
       if (kind !== 'E') { if (READ[kind]) (box.kinds[kind] ||= []).push(text); return false; }
       s ||= fresh(true); s.turn = box.turn;
-      for (const k of 'GMUCFRTIKJPLX') if (box.kinds[k]) READ[k](s, box.kinds[k]); // 땅(P)을 먼저 읽고 색(L)을 칠해요
+      for (const k of 'GMNUCFRTIKJPLX') if (box.kinds[k]) READ[k](s, box.kinds[k]); // 땅(P)을 먼저 읽고 색(L)을 칠해요
       box = null; return true;
     },
   };
@@ -83,7 +93,7 @@ function watchLink(tell, files, every = 700) {
         const lines = (rest + text.write(buf.subarray(0, n))).split(/\r?\n/); rest = lines.pop();
         for (const l of lines) if (r.line(l)) changed = true;
       }
-      if (changed) tell(r.state);
+      if (changed) tell(r.state, r.menu);
     } catch { /* 게임이 잡고 있으면 다음번에 다시 읽어요 */ } finally { if (fd !== undefined) fs.closeSync(fd); }
   };
   look();

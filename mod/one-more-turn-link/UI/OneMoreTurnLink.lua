@@ -12,8 +12,9 @@
 -- this player's own view. It stays off in hotseat, where players share a screen.
 --
 -- Lines look like:  OMT|1|<kind>|<report number>|<text>
---   S start (on/off)   B report begins, with the turn   E report ends
+--   S start (on/off) or end of this game   B report begins, with the turn   E report ends
 --   G game facts       M gold, gold per turn
+--   N things waiting for this player: free trade routes, envoys, governors, pantheon, era score
 --   U own units        C own cities      F other cities
 --   R the game's own recommended settle spots
 --   P map tiles        L settler lens colour of tiles
@@ -190,6 +191,50 @@ local function reportMoney(me)
 	local treasury = Players[me]:GetTreasury()
 	local perTurn = treasury:GetGoldYield() - treasury:GetTotalMaintenance()
 	listIfNew("M", { short(treasury:GetGoldBalance()) .. "," .. short(perTurn) })
+end
+
+-- Things that wait for this player's click and are easy to miss. Each one is
+-- also on the game's own screens (trade overview, city-states, governors, era).
+local function reportNeeds(me)
+	local player = Players[me]
+	local facts = {}
+	local function add(key, fn)
+		local value = try(fn, nil)
+		if value ~= nil then
+			facts[#facts + 1] = key .. "=" .. clean(value)
+		end
+	end
+	add("trade", function()
+		local trade = player:GetTrade()
+		local free = trade:GetOutgoingRouteCapacity() - trade:GetNumOutgoingRoutes()
+		return free > 0 and free or nil
+	end)
+	add("envoy", function()
+		local influence = player:GetInfluence()
+		local count = influence:GetTokensToGive()
+		return influence:CanGiveInfluence() and count > 0 and count or nil
+	end)
+	add("gov", function()
+		local governors = player:GetGovernors()
+		return governors:CanAppoint() and "appoint" or governors:CanPromote() and "promote" or nil
+	end)
+	add("god", function()
+		local religion = player:GetReligion()
+		return religion:GetPantheon() < 0 and religion:CanCreatePantheon() and 1 or nil
+	end)
+	-- score, score that avoids a dark age, score for a golden age, turns left (at least)
+	add("era", function()
+		local eras = Game.GetEras()
+		if eras:GetCurrentEra() == eras:GetFinalEra() then
+			return nil
+		end
+		local left = eras:GetNextEraCountdown() + 1
+		if left <= 0 then
+			left = math.max(eras:GetCurrentEraMinimumEndTurn() - Game.GetCurrentGameTurn(), 10)
+		end
+		return eras:GetPlayerCurrentScore(me) .. " " .. eras:GetPlayerDarkAgeThreshold(me) .. " " .. eras:GetPlayerGoldenAgeThreshold(me) .. " " .. left
+	end)
+	listIfNew("N", facts)
 end
 
 local function unitRow(unit)
@@ -440,6 +485,7 @@ local function report()
 	m_lines = {}
 	section("game", reportGame, me)
 	section("money", reportMoney, me)
+	section("needs", reportNeeds, me)
 	section("units", reportUnits, me)
 	section("cities", reportCities, me)
 	section("others", reportOtherCities, me)
@@ -491,6 +537,7 @@ local function onShutdown()
 		pcall(function() Events[pair[1]].Remove(pair[2]) end)
 	end
 	m_watching = {}
+	print(TAG .. "S|0|end") -- back to the main menu, or another save is loading
 end
 
 local function start()
@@ -500,8 +547,9 @@ local function start()
 		return
 	end
 	print(TAG .. "S|0|on")
-	watch({ "LoadGameViewStateDone", "LocalPlayerTurnBegin", "CityAddedToMap", "ImprovementAddedToMap" }, mark)
+	watch({ "LoadGameViewStateDone", "LocalPlayerTurnBegin", "CityAddedToMap", "ImprovementAddedToMap", "InfluenceChanged", "TradeRouteActivityChanged" }, mark)
 	watch({ "UnitMoveComplete", "UnitAddedToMap", "UnitRemovedFromMap", "UnitChargesChanged", "CityProductionChanged", "CityMadePurchase", "ResearchChanged", "CivicChanged", "TreasuryChanged" }, markMine)
+	watch({ "GovernorPointsChanged", "GovernorAppointed", "GovernorPromoted", "PantheonFounded" }, markMine)
 	pcall(function() ContextPtr:SetShutdown(onShutdown) end)
 	-- A context added by a mod starts hidden, and a hidden context gets no
 	-- update ticks. There is nothing to draw, so showing it changes nothing.
