@@ -5,7 +5,8 @@
   },
   "test": {
     "commit": "c6a3b4d86829bc576e83f39cc6a9c174b117129f",
-    "time": "2027-01-01T05:19:58.017Z"
+    "time": "2027-01-01T05:19:58.017Z",
+    "verified": "c6a3b4d86829bc576e83f39cc6a9c174b117129f"
   },
   "prod": {
     "commit": "05c14ba8dd1619b45b0c20f602ecd8bef53905e3",
