@@ -1,6 +1,8 @@
 const { test, expect } = require('@playwright/test');
+const { spawn } = require('node:child_process');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const { logDirs, parse, watch } = require('../overlay/log-reader.js');
+const { gate, isOn } = require('../overlay/game-on.js');
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'omt-'));
 
 test('테스트 서버를 통과하지 않으면 운영에 못 올린다', async () => {
@@ -69,6 +71,31 @@ test('파일이 바뀌면 다시 알려 준다', async () => {
   fs.writeFileSync(f, [HEAD, row(5, 'ROME', 1)].join('\n')); await expect.poll(() => got).toEqual([5]);
   fs.appendFileSync(f, '\n' + row(6, 'ROME', 1)); await expect.poll(() => got).toEqual([5, 6]);
   clearInterval(id);
+});
+test('게임을 새로 켰는데 아직 판을 시작하지 않았으면, 지난번 기록은 안 읽는다', async () => {
+  const dir = tmp(), f = path.join(dir, 'Player_Stats.csv'), got = [];
+  fs.writeFileSync(f, HEAD + '\n' + row(40, 'ROME', 3)); const before = new Date(Date.now() - 3600e3); fs.utimesSync(f, before, before);
+  fs.writeFileSync(path.join(dir, 'Lua.log'), ''); // 게임을 켜면 새로 생기는 파일이에요
+  const id = watch(g => got.push(g.turn), [dir], 20); await new Promise(r => setTimeout(r, 120)); expect(got).toEqual([]);
+  fs.writeFileSync(f, HEAD + '\n' + row(1, 'ROME', 1)); await expect.poll(() => got).toEqual([1]); clearInterval(id);
+});
+test('게임이 꺼져 있으면 지난 판 기록을 안 보여 주고, 켜져 있으면 바로 보여 준다', async () => {
+  const make = (...answers) => { const sent = []; let i = 0; return { sent, ...gate((k, x) => sent.push([k, x]), async () => answers[Math.min(i++, answers.length - 1)]) }; };
+  const old = { turn: 40 }, now = { turn: 1 };
+  const off = make(false, true, false, false); // 꺼짐 → 켜짐 → 꺼짐
+  off.tell('game', old); off.again(); expect(off.sent).toEqual([]); // 켜졌는지 알기 전에는 기다려요
+  await off.check(); off.again(); expect(off.sent.filter(([, x]) => x)).toEqual([]); expect(off.last.game).toBeUndefined();
+  await off.check(); expect(off.sent.filter(([, x]) => x)).toEqual([]); // 게임을 켰다고 옛날 기록이 살아나지 않아요
+  await off.tell('game', now); expect(off.sent.at(-1)).toEqual(['game', now]);
+  await off.check(); expect(off.sent.at(-1)).toEqual(['game', null]);
+  await off.tell('game', now); expect(off.sent.at(-1)).toEqual(['game', null]); // 게임이 꺼지면서 마지막으로 적은 기록
+  const on = make(true); on.tell('land', now); on.tell('game', now); await on.check(); expect(on.sent).toEqual([['land', now], ['game', now]]);
+  const unknown = make(null); unknown.tell('game', now); await unknown.check(); expect(unknown.sent).toEqual([['game', now]]); // 확인을 못 하면 막지 않아요
+  const missed = make(false); missed.tell('game', old); await missed.check(); await missed.tell('game', now); expect(missed.sent.at(-1)).toEqual(['game', now]); // 게임 이름이 달라도 새 기록이 생기면 켜진 거예요
+});
+test('켜져 있는 프로그램을 진짜로 찾아낸다', async () => {
+  const [name, args] = process.platform === 'win32' ? ['ping', ['-n', '20', '127.0.0.1']] : ['sleep', ['20']], p = spawn(name, args, { stdio: 'ignore' });
+  try { await expect.poll(() => isOn(name)).toBe(true); expect(await isOn('omt-no-such-game')).toBe(false); } finally { p.kill(); }
 });
 test('윈도우와 맥, 스팀판과 에픽판의 기록 폴더를 다 찾아본다', () => {
   const at = logDirs({ LOCALAPPDATA: 'L' }, 'H').map(f => f.split(path.sep).join('/'));

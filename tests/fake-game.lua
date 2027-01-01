@@ -153,9 +153,10 @@ local function playerOf(data, mine)
 	end
 	player.GetUnits = function() return members(units) end
 	player.GetTreasury = function() return { GetGoldBalance = function() return data.gold end, GetGoldYield = function() return data.goldPer end, GetTotalMaintenance = function() return 0 end } end
-	player.GetGrandStrategicAI = function() return { GetSettlementRecommendations = function()
+	player.GetGrandStrategicAI = function() return { GetSettlementRecommendations = function(_, count)
+		if type(count) ~= "number" then error("how many recommendations?") end -- the real game's own screen always says how many
 		local out = {}
-		for i, index in ipairs(WORLD.recommended) do out[i] = { SettlingLocation = index } end
+		for i, index in ipairs(WORLD.recommended) do if i <= count then out[i] = { SettlingLocation = index } end end
 		return out
 	end } end
 	local function knows(list, name) for _, n in ipairs(list) do if n == name then return true end end return false end

@@ -1,8 +1,10 @@
 // 오버레이 프로그램을 실제로 켜서, 가짜 게임 기록을 읽는지 봐요.
 const { test, expect, _electron } = require('@playwright/test');
+const { spawn } = require('node:child_process');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const { world, play } = require('./fake-game.js');
-const open = (dir, env = {}) => _electron.launch({ args: [...(process.platform === 'linux' ? ['--no-sandbox'] : []), path.resolve('overlay/main.js')], env: { ...process.env, CIV6_LOGS: dir, CIV6_HOME: path.join(dir, 'game'), OMT_DATA: path.join(dir, 'data'), ...env } });
+// CIV6_EXE: 이 이름의 프로그램이 켜져 있으면 게임이 켜진 걸로 봐요. 오버레이 자신(electron)은 늘 켜져 있어요.
+const open = (dir, env = {}) => _electron.launch({ args: [...(process.platform === 'linux' ? ['--no-sandbox'] : []), path.resolve('overlay/main.js')], env: { ...process.env, CIV6_LOGS: dir, CIV6_EXE: 'electron', CIV6_HOME: path.join(dir, 'game'), OMT_DATA: path.join(dir, 'data'), ...env } });
 
 test('모드를 넣고 게임을 켜면, 땅을 보고 개척자 자리를 바로 알려 준다', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'omt-')), log = path.join(dir, 'Lua.log'); fs.mkdirSync(path.join(dir, 'game'));
@@ -50,7 +52,25 @@ test('게임 위에 뜨고, 기록이 바뀌면 턴이 따라온다', async () =
   await page.click('nav a[href="#first"]'); await page.locator('.all li button').last().scrollIntoViewIfNeeded();
   await expect(page.locator('[data-win=close]')).toBeInViewport();
   if (process.env.SHOT2) await page.screenshot({ path: process.env.SHOT2 });
+  const tall = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getSize()[1]); expect(tall).toBeGreaterThan(300);
   await page.click('[data-win=fold]');
   await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getSize()[1])).toBeLessThan(120);
   await app.close();
+  expect(JSON.parse(fs.readFileSync(path.join(dir, 'data', 'window.json'), 'utf8')).height).toBe(tall); // 접은 채 꺼도 다음에는 원래 크기로 열려요
+});
+
+test('게임이 꺼져 있으면 지난 판을 안 보여 주고, 켜면 연결되고, 끄면 다시 기다린다', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'omt-')), log = path.join(dir, 'Player_Stats.csv'), exe = path.join(dir, `omt-civ-${process.pid}${process.platform === 'win32' ? '.exe' : ''}`);
+  const row = (t, c) => `${t}, CIVILIZATION_ROME, ${c}, 2, 1, 1, 2, 0, 0, 0, 9, 0, 87, 0, 3, 3, 7, 0, 6, 6\n`;
+  const head = 'Game Turn, Player, Num Cities, Population, Techs, Civics, Land Units, corps, Armies, Naval Units, TILES: Owned, Improved, BALANCE: Gold, Faith, YIELDS: Science, Culture, Gold, Faith, Production, Food\n';
+  fs.writeFileSync(log, head + row(45, 3)); 
+  const [from, args] = process.platform === 'linux' ? ['/bin/sleep', ['120']] : [process.execPath, ['-e', 'setTimeout(() => {}, 120000)']]; fs.copyFileSync(from, exe); // 가짜 게임 프로그램
+  const app = await open(dir, { CIV6_EXE: path.basename(exe, '.exe') }), page = await app.firstWindow(), link = page.locator('#link'); let game;
+  try {
+    await page.waitForTimeout(4000); await expect(link).toHaveText('게임 기록을 기다리는 중'); await expect(page.locator('#live')).toBeHidden(); await expect(page.locator('#turn')).not.toHaveValue('45');
+    game = spawn(exe, args, { stdio: 'ignore' }); await page.waitForTimeout(500);
+    fs.writeFileSync(log, head + row(1, 1)); await expect(link).toHaveText('게임과 연결됨', { timeout: 15000 }); await expect(page.locator('#live h2')).toContainText('1턴');
+    await page.waitForTimeout(11000); await expect(link).toHaveText('게임과 연결됨'); // 켜진 걸 한 번 확인할 시간
+    game.kill(); await expect(link).toHaveText('게임 기록을 기다리는 중', { timeout: 20000 }); await expect(page.locator('#live')).toBeHidden();
+  } finally { game?.kill(); await app.close(); }
 });

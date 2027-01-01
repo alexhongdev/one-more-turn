@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { logDirs, watch } = require('./log-reader.js');
 const { logPath, watchLink } = require('./link-reader.js');
+const { gate } = require('./game-on.js');
 const mod = require('./mod-folder.js');
 
 const web = [path.join(__dirname, '..', 'overlay-web'), path.join(__dirname, '..', 'web')].find(d => fs.existsSync(path.join(d, 'index.html')));
@@ -15,7 +16,7 @@ const ENV = /name: '(\w+)'/.exec(fs.readFileSync(path.join(web, 'env.js'), 'utf8
 // 개발, 테스트, 운영 프로그램은 저장 폴더가 아예 달라요.
 app.setPath('userData', process.env.OMT_DATA || path.join(app.getPath('appData'), `one-more-turn-${ENV}`));
 
-let win, game = null, land = null, through = false, tall = 680;
+let win, through = false, folded = false, tall = 680; // tall: 접기 전 높이
 const boundsFile = () => path.join(app.getPath('userData'), 'window.json');
 
 function open() {
@@ -36,7 +37,7 @@ function open() {
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', e => e.preventDefault());
   win.once('ready-to-show', () => win.showInactive());
-  win.on('close', () => { try { const b = win.getBounds(); fs.writeFileSync(boundsFile(), JSON.stringify({ ...b, height: Math.max(b.height, 300) })); } catch { /* 위치 저장 실패는 괜찮아요 */ } });
+  win.on('close', () => { try { const b = win.getBounds(); fs.writeFileSync(boundsFile(), JSON.stringify({ ...b, height: Math.max(folded ? tall : b.height, 300) })); } catch { /* 위치 저장 실패는 괜찮아요 */ } });
   win.loadFile(path.join(web, 'index.html'));
 }
 
@@ -49,8 +50,8 @@ else {
     if (MAC) app.setActivationPolicy('accessory');
     Menu.setApplicationMenu(MAC ? Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }]) : null);
     open();
-    const send = (name, x) => { if (win && !win.isDestroyed()) win.webContents.send(name, x); };
-    ipcMain.on('ready', () => { if (land) send('land', land); if (game) send('game', game); });
+    const door = gate((name, x) => { if (win && !win.isDestroyed()) win.webContents.send(name, x); });
+    ipcMain.on('ready', door.again);
     // 애플 칩 맥의 문명 6은 Lua.log 를 남기지 않아서 땅 읽기를 할 수 없어요
     const never = MAC && (process.arch === 'arm64' || app.runningUnderARM64Translation) && !process.env.CIV6_HOME, docs = app.getPath('documents');
     if (!never && mod.state(mod.homes(docs)) === 'old') try { mod.install(mod.homes(docs)); } catch { /* 다음에 켤 때 다시 해요 */ } // 이미 넣은 모드만 새 버전으로 바꿔요
@@ -61,11 +62,12 @@ else {
       return mod.state(at);
     });
     ipcMain.on('close', () => app.quit());
-    ipcMain.on('fold', (e, on) => { const [w, h] = win.getSize(); if (on) tall = h; win.setSize(w, on ? 92 : tall); });
+    ipcMain.on('fold', (e, on) => { const [w, h] = win.getSize(); if (on && !folded) tall = h; folded = on; win.setSize(w, on ? 92 : tall); });
     globalShortcut.register('CommandOrControl+Shift+H', () => win.isVisible() ? win.hide() : win.showInactive());
     globalShortcut.register('CommandOrControl+Shift+J', () => { through = !through; win.setIgnoreMouseEvents(through); win.setOpacity(through ? .6 : 1); });
-    watchLink(s => { land = s; send('land', s); }, logDirs().map(logPath));
-    watch(g => { game = g; send('game', g); }, logDirs(), 2000, () => land?.cities.map(c => c.key) || []);
+    watchLink(s => door.tell('land', s), logDirs().map(logPath));
+    watch(g => door.tell('game', g), logDirs(), 2000, () => door.last.land?.cities.map(c => c.key) || []);
+    door.check(); setInterval(door.check, 10000);
   });
   app.on('window-all-closed', () => app.quit());
   app.on('will-quit', () => globalShortcut.unregisterAll());

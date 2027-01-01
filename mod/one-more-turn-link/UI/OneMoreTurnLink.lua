@@ -22,6 +22,7 @@
 local TAG = "OMT|1|"
 local MAX_LINE = 1100 -- the game may cut very long printed lines
 local MIN_GAP = 0.5 -- seconds between two reports
+local MAX_SPOTS = 5 -- settle spots to ask for, as many as the game itself shows
 
 local m_sent = {} -- plot index -> text printed for it last time
 local m_lens = {} -- plot index -> lens letter printed for it last time
@@ -232,7 +233,7 @@ end
 local function reportRecommended(me)
 	local vis = PlayersVisibility[me]
 	local items = {}
-	for _, spot in pairs(Players[me]:GetGrandStrategicAI():GetSettlementRecommendations()) do
+	for _, spot in pairs(Players[me]:GetGrandStrategicAI():GetSettlementRecommendations(MAX_SPOTS)) do
 		local plot = Map.GetPlotByIndex(spot.SettlingLocation)
 		if plot ~= nil and vis:IsRevealed(plot:GetIndex()) then
 			items[#items + 1] = plot:GetX() .. "," .. plot:GetY()

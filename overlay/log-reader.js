@@ -88,6 +88,8 @@ function watch(tell, dirs = logDirs(), every = 2000, known = () => []) {
   const look = () => {
     const found = dirs.map(d => sizeOf(path.join(d, 'Player_Stats.csv'))).filter(Boolean).sort((a, b) => b.time - a.time)[0];
     if (!found) return;
+    // Lua.log 는 게임을 켤 때 새로 생겨요. 그보다 오래된 기록은 지난번에 한 판이에요.
+    try { if (found.time < fs.statSync(path.join(path.dirname(found.f), 'Lua.log')).birthtimeMs) return; } catch { /* 없으면 그냥 읽어요 */ }
     const other = sizeOf(path.join(path.dirname(found.f), 'City_BuildQueue.csv')), names = known();
     const key = [found.f, found.time, found.size, other?.time, other?.size, names].join();
     if (key === seen) return;
