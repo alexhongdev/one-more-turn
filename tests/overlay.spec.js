@@ -60,8 +60,10 @@ test('게임 위에 뜨고, 기록이 바뀌면 턴이 따라온다', async () =
   // 화면 끝까지 밀어도 창 전체가 화면 안에 남아요
   const d = await area(), push = async (x, y) => { await mouse(x, y); await page.evaluate(() => window.overlay.drag('move')); }, edge = async (x, y, want) => { await push(x, y); await expect.poll(async () => { const b = await at(); return [b.x - d.x, b.y - d.y, d.x + d.width - b.x - b.width, d.y + d.height - b.y - b.height, b.width, b.height]; }).toEqual(want); };
   const W = d.width - from.width, H = d.height - from.height, far = 9000;
+  // 맥은 어떤 창도 맨 위 메뉴 막대를 못 덮어요. 그래서 메뉴 막대 바로 아래가 제일 위예요
+  const top = process.platform === 'darwin' ? await app.evaluate(({ BrowserWindow, screen }) => { const s = screen.getDisplayMatching(BrowserWindow.getAllWindows()[0].getBounds()); return s.workArea.y - s.bounds.y; }) : 0;
   await app.evaluate(({ screen }, b) => { screen.getDisplayNearestPoint = () => ({ bounds: b }); }, d); // 마우스를 아무리 멀리 밀어도 같은 화면
-  await edge(-far, -far, [0, 0, W, H, from.width, from.height]); await edge(far, far, [W, H, 0, 0, from.width, from.height]); await edge(far, -far, [W, 0, 0, H, from.width, from.height]);
+  await edge(-far, -far, [0, top, W, H - top, from.width, from.height]); await edge(far, far, [W, H, 0, 0, from.width, from.height]); await edge(far, -far, [W, top, 0, H - top, from.width, from.height]);
   await push(300, 300 + Math.min(90, H)); await expect.poll(async () => (await at()).x).toBe(from.x - 200);
   await page.evaluate(() => window.overlay.drag('end')); const to = await at(); expect(to).toMatchObject({ width: from.width, height: from.height });
   await expect.poll(() => JSON.parse(fs.readFileSync(path.join(dir, 'data', 'window.json'), 'utf8')).x).toBe(to.x);
