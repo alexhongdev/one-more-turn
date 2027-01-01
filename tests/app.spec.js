@@ -84,7 +84,9 @@ test('카드와 길잡이 글에 빠진 곳이 없다', async ({ page }) => {
     const b = [], ids = new Set();
     for (const c of CARDS) { if (ids.has(c.id)) b.push('이름 겹침 ' + c.id); ids.add(c.id); if (!CATS.includes(c.cat) || !c.t || !c.why || !c.do?.length) b.push('빠짐 ' + c.id); }
     STAGES.forEach((s, i) => { if (!s.todo.length || (i && s.from !== STAGES[i - 1].to + 1)) b.push('턴 구간 ' + s.id); });
-    for (const k in CIVS) if (!CIV_NAMES[k] || CIVS[k].perks.length < 3 || Object.keys(VICTORY).some(v => !CIVS[k].vic[v]?.[1])) b.push('문명 ' + k);
+    for (const k in CIV_NAMES) { const c = CIVS[k]; if (!c || c.perks.length < 2 || c.perks.some(p => p.length !== 2 || !p[1]) || !Object.keys(c.vic).length || Object.entries(c.vic).some(([v, x]) => !VICTORY[v] || typeof x[0] !== 'number' || !x[1])) b.push('문명 ' + k); }
+    for (const k in CIVS) if (!CIV_NAMES[k]) b.push('모르는 문명 ' + k);
+    for (const k of ['ROME', 'GRAN_COLOMBIA']) if (CIVS[k].perks.length < 3 || Object.keys(VICTORY).some(v => !CIVS[k].vic[v]?.[1])) b.push('문명 ' + k);
     for (const w of WORDS) if (w.length < 3 || !/^[\x20-\x7e]+$/.test(w[2])) b.push('단어 ' + w[0]);
     for (const [k, v] of Object.entries(VICTORY)) for (const p of ['mid', 'late', 'end']) if (v.tasks[p]?.length !== 2) b.push(k + p);
     return b;
@@ -181,6 +183,14 @@ test('어느 문명을 골라도 빈 곳이 없고, 로마 전용 얘기가 안 
     }
   }
   await page.goto(AT.prod + '#guide'); await expect(page.locator('.perks').first()).toContainText('공짜 기념비');
+  // 나머지 문명도 설명이 저마다 다르고 빈 곳이 없어요
+  const seen = new Set(), key = 'one-more-turn-v1';
+  for (const civ of all) {
+    await page.evaluate(([k, c]) => localStorage.setItem(k, JSON.stringify({ ...JSON.parse(localStorage[k] || '{}'), civ: c })), [key, civ]); await page.reload();
+    const text = await page.evaluate(() => document.querySelector('#view').textContent), own = await page.locator('.perks').first().textContent();
+    expect(text).not.toMatch(/undefined|null|NaN|\[object|\[[^\]]*\|/); if (civ !== 'ROME') expect(text).not.toMatch(/로마|군단|목욕탕/); seen.add(own);
+  }
+  expect(seen.size).toBe(all.length);
 });
 
 test('게임 언어가 영어면 영어 이름도 보이고, 한국어면 안 보인다', async ({ page }) => {
@@ -200,7 +210,7 @@ const LAND = { rows: [...Array(5).fill('g'.repeat(20)), 'gggggggggggggoggggg' + 
 async function overlay(page) {
   await page.addInitScript(() => {
     window.modState = 'none';
-    window.overlay = { onGame: f => { window.sendGame = f; }, onLand: f => { window.sendLand = f; }, fold() {}, close() {}, mod: a => { if (a === 'install') window.modState = 'ok'; if (a === 'remove') window.modState = 'none'; return Promise.resolve(window.modState); } };
+    window.overlay = { onGame: f => { window.sendGame = f; }, onLand: f => { window.sendLand = f; }, fold() {}, close() {}, drag: w => (window.drags ||= []).push(w), mod: a => { if (a === 'install') window.modState = 'ok'; if (a === 'remove') window.modState = 'none'; return Promise.resolve(window.modState); } };
   });
   await page.setViewportSize({ width: 360, height: 720 }); await page.goto(AT.prod);
 }
@@ -236,6 +246,59 @@ test('땅을 보고 개척자 자리를 지도와 함께 알려 주고, 게임�
   await send({ ...LAND, turn: 2, me: { cities: [{ ...city, making: 'UNIT_SCOUT', turns: 5 }], tech: 'TECH_POTTERY', gold: 12, goldPer: 5 } });
   await expect(live.locator('.now')).toHaveText('Bogotá: 정찰병(Scout) 5턴 · 인구 1 · 골드 12 (+5)'); await expect(page.locator('#turn')).toHaveValue('2');
   await expect(page.locator('.step h2')).toHaveText('정찰병(Scout)은 자동으로 보내기');
+});
+const SETTLER = { type: 'SETTLER', x: 10, y: 6, left: 2, max: 2 };
+test('전부 랜덤으로 시작해도 문명, 승리, 설정이 저절로 맞는다', async ({ page }) => {
+  await overlay(page); const send = async w => page.evaluate(s => window.sendLand(s), await see(w)), me = { units: [SETTLER] };
+  await send({ ...LAND, civ: 'KOREA', speed: 'ONLINE', me, last: 250 });
+  await expect(page.locator('#auto-set')).toHaveText('한국 · 왕자 · 온라인 속도 · 추천 승리: 과학 승리'); await expect(page.locator('.match')).toHaveCount(0);
+  // 과학 승리를 꺼 둔 판이면 다른 걸 추천하고, 켜진 모드도 알려 줘요
+  await send({ ...LAND, civ: 'KOREA', me, last: 200, multiplayer: true, victories: ['CULTURE', 'CONQUEST', 'SCORE'], settings: { GAMEMODE_HEROES: true, GAMEMODE_TREE_RANDOMIZER: true, GAME_NO_BARBARIANS: true } });
+  await expect(page.locator('#auto-set')).toContainText(/추천 승리: (문화|지배) 승리/); await expect(page.locator('#link')).toContainText('멀티');
+  const box = page.locator('.match'); for (const t of ['사람과 하는 판', '과학 승리, 종교 승리, 외교 승리. 추천에서 뺐어요', '200턴에 끝나는 짧은 판', '야만인이 없는 판', '영웅 및 전설 모드(Heroes & Legends)', '연구 순서가 판마다 섞여요']) await expect(box).toContainText(t);
+  await page.click('nav a[href="#victory"]'); await expect(page.locator('.rank li')).toHaveCount(2); expect(await page.locator('.rank').textContent()).not.toContain('과학 승리');
+  // 점수 승리만 켠 판
+  await send({ ...LAND, civ: 'KOREA', me, victories: ['SCORE'] }); await page.click('nav a[href="#first"]'); await page.click('nav a[href="#victory"]'); await expect(page.locator('#view')).toContainText('점수 승리만'); await page.click('nav a[href="#first"]'); await expect(page.locator('.step')).toBeVisible();
+  // 늦은 시대: 첫 30턴 안내와 투석병 얘기를 건너뛰고, 시기는 시작한 턴부터 세요
+  const city = { key: 'LOC_CITY_NAME_A', name: 'A', x: 12, y: 6, pop: 4, housing: 9, amenity: 1, capital: true };
+  await page.goto('about:blank'); await page.goto(AT.prod); await send({ ...LAND, civ: 'GAUL', era: 'MEDIEVAL', first: 100, turn: 115, me: { cities: [city] } });
+  await expect(page.locator('#turn')).toHaveValue('115'); await expect(page.locator('#stagename')).toHaveText('지키면서 늘리기'); await expect(page.locator('#live')).not.toContainText('투석병'); await expect(page.locator('#live')).not.toContainText('정찰병(Scout)을 만들어요');
+  await expect(page.locator('nav a[aria-current]')).toHaveText('길잡이'); await expect(page.locator('.match')).toContainText('중세에 시작');
+});
+test('오버레이에는 턴 버튼이 없고, 턴은 게임만 따라간다', async ({ page }) => {
+  await overlay(page); await expect(page.locator('.steps')).toBeHidden(); // 연결되기 전에도
+  const send = async t => page.evaluate(s => window.sendLand(s), await see({ ...LAND, turn: t, me: { units: [SETTLER] } }));
+  for (const t of [1, 2, 3, 40]) { await send(t); await expect(page.locator('#turn')).toHaveValue(String(t)); }
+  // 다른 시기를 눌러도 미리 보기만 하고 턴은 그대로예요. 턴이 넘어가면 지금 시기로 돌아와요
+  await page.click('nav a[href="#guide"]'); await page.locator('.stages button').nth(4).click(); await expect(page.locator('#view h2').first()).toHaveText('승리 방향 정하기'); await expect(page.locator('#turn')).toHaveValue('40');
+  await send(41); await expect(page.locator('#view h2').first()).toHaveText('도시 넓히기'); await expect(page.locator('#turn')).toHaveValue('41');
+});
+test('지도를 확대, 축소하고 끌어서 볼 수 있다', async ({ page }) => {
+  await overlay(page); const big = { rows: Array(46).fill('g'.repeat(74)), see: [[30, 20, 12]], tiles: { '31,20': { resource: 'RESOURCE_COTTON' } }, me: { units: [{ ...SETTLER, x: 30, y: 20 }] } };
+  await page.evaluate(s => window.sendLand(s), await see(big));
+  const box = async k => (await page.locator(`svg[data-map=${k}]`).getAttribute('viewBox')).split(' ').map(Number);
+  // 추천 옆 작은 지도: 단추로
+  const t0 = await box('tip'); await page.click('#z-tip-out'); const t1 = await box('tip'); expect(t1[2]).toBeCloseTo(t0[2] * 1.5, 0); await expect(page.locator('#z-tip-out')).toBeFocused();
+  await page.click('#z-tip-home'); expect(await box('tip')).toEqual(t0);
+  // 지도 탭: 밝힌 땅 전체
+  await page.click('nav a[href="#land"]'); const a = await box('land'); await page.click('#z-land-all'); const all = await box('land'); expect(all[2]).toBeGreaterThan(a[2] * 1.5); await expect(page.locator('#z-land-out')).toBeDisabled();
+  await page.click('#z-land-home'); const svg = page.locator('svg[data-map=land]'), r = await svg.boundingBox(), x = r.x + r.width / 2, y = r.y + r.height / 2;
+  await page.mouse.move(x, y); await page.mouse.wheel(0, -100); await expect.poll(async () => (await box('land'))[2]).toBeCloseTo(a[2] / 1.2, 0);
+  const b = await box('land'); await page.mouse.down(); await page.mouse.move(x - 60, y - 40, { steps: 4 });
+  await page.evaluate(s => window.sendLand(s), await see({ ...big, turn: 2 })); // 끄는 중에 소식이 와도 안 끊겨요
+  await page.mouse.move(x - 80, y - 40); await page.mouse.up(); const c = await box('land'); expect(c[0]).toBeGreaterThan(b[0] + 50); expect(c[1]).toBeGreaterThan(b[1] + 20); expect(c[2]).toBeCloseTo(b[2], 0);
+  expect(await page.evaluate(() => window.drags || [])).toEqual([]); // 지도를 끌 때 창은 안 움직여요
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+});
+test('아무 데나 잡고 끌면 창이 움직이고, 단추는 그대로 눌린다', async ({ page }) => {
+  await overlay(page); const drags = () => page.evaluate(() => (window.drags || []).splice(0));
+  for (const at of ['#link', '#stagename', '.step h2']) {
+    const r = await page.locator(at).boundingBox(); await page.mouse.move(r.x + 5, r.y + 5); await page.mouse.down(); await page.mouse.move(r.x + 40, r.y + 30, { steps: 3 }); await page.mouse.up();
+    const d = await drags(); expect(d[0], at).toBe('start'); expect(d.at(-1), at).toBe('end'); expect(d.filter(x => x === 'move').length, at).toBeGreaterThan(0);
+  }
+  await page.locator('#stagename').click(); expect(await drags()).toEqual([]); // 그냥 누르기만 하면 안 움직여요
+  const b = await page.locator('.step .main').boundingBox(); await page.mouse.move(b.x + 9, b.y + 9); await page.mouse.down(); await page.mouse.move(b.x + 30, b.y + 12, { steps: 3 }); await page.mouse.up(); expect(await drags()).toEqual([]);
+  await page.click('nav a[href="#notes"]'); await page.fill('#draft', '글'); await expect(page.locator('#draft')).toHaveValue('글');
 });
 test('새 판을 시작하면 지난 판 체크가 저절로 비워지고, 메모는 남는다', async ({ page }) => {
   await overlay(page);

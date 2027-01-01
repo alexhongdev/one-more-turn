@@ -51,14 +51,17 @@ function myCities(queue, count, sure) {
 
 // 공략이지 치트가 아니에요. 이 파일들에는 아직 못 만난 문명의 정보까지 들어 있어요.
 // 그래서 내 문명(턴마다 맨 첫 줄)과 내 도시 줄만 써요. 여기서 꺼내는 건 전부 내 게임 화면에서도 보이는 것들이에요.
-function parse(stats, queue = '', known = []) {
+// 멀티플레이에서는 맨 첫 줄이 방장일 수 있어요. 연결 모드가 내 문명(civ)을 알려 주면 그 줄과 그 도시만 읽어요.
+function parse(stats, queue = '', known = [], civ = '') {
   const all = rows(stats, ['game_turn', 'player']); if (!all.length) return null;
-  const me = all.find(r => r.t === all.at(-1).t).player, s = all.filter(r => r.player === me);
+  const last = all.filter(r => r.t === all.at(-1).t), me = civ ? 'CIVILIZATION_' + civ : last[0].player;
+  if (last.filter(r => r.player === me).length !== 1) return null; // 내 줄이 없거나, 같은 문명이 둘이라 누가 나인지 몰라요
+  const s = all.filter(r => r.player === me);
   const now = s.at(-1), old = s.at(-2), num = (r, k) => { const n = parseFloat(r?.[k]); return Number.isFinite(n) ? n : null; };
   const pop = num(now, 'population'); let since = now.t;
   for (let i = s.length - 1; i >= 0 && num(s[i], 'population') === pop; i--) since = s[i].t;
   const made = rows(queue, ['game_turn', 'city', 'current_item', 'production_needed']).filter(r => r.t <= now.t);
-  const mine = myCities(made, Object.fromEntries(s.map(r => [r.t, num(r, 'num_cities')])), [...known, ...(me === 'CIVILIZATION_ROME' ? ROME : [])]), q = made.filter(r => mine.has(r.city));
+  const mine = civ ? new Set(known) : myCities(made, Object.fromEntries(s.map(r => [r.t, num(r, 'num_cities')])), [...known, ...(me === 'CIVILIZATION_ROME' ? ROME : [])]), q = made.filter(r => mine.has(r.city));
   const built = {};
   for (const r of q) if (num(r, 'current_production') >= num(r, 'production_needed')) built[r.current_item] = (built[r.current_item] || 0) + 1;
   const making = q.filter(r => r.t === now.t && num(r, 'current_production') < num(r, 'production_needed')).map(r => ({
@@ -83,20 +86,29 @@ function speedOf(q) {
 // 2초마다 파일이 바뀌었는지 보고, 바뀌었을 때만 알려 줘요.
 // 게임이 파일을 열어 둔 동안에는 폴더에 적힌 크기가 늦게 바뀔 수 있어서, 직접 열어서 크기를 재요.
 const sizeOf = f => { let fd; try { fd = fs.openSync(f, 'r'); const s = fs.fstatSync(fd); return { f, size: s.size, time: s.mtimeMs }; } catch { return null; } finally { if (fd !== undefined) fs.closeSync(fd); } };
-function watch(tell, dirs = logDirs(), every = 2000, known = () => []) {
+// 이 판에 사람이 몇 명인지. 게임이 적어 둔 자리 표에서 사람 자리(3)만 세요. 못 읽으면 0이에요.
+function people(dir) {
+  try {
+    const all = JSON.parse(fs.readFileSync(path.join(dir, 'GameCoreAppConfig.log'), 'utf8').split(/\r?\n/).filter(l => l[0] === '{').at(-1));
+    return Object.entries(all).filter(([k, v]) => /^PLAYER_\d+$/.test(k) && v.value?.SLOT_STATUS?.value === 3).length;
+  } catch { return 0; }
+}
+
+function watch(tell, dirs = logDirs(), every = 2000, known = () => [], civ = () => '') {
   let seen = '';
   const look = () => {
     const found = dirs.map(d => sizeOf(path.join(d, 'Player_Stats.csv'))).filter(Boolean).sort((a, b) => b.time - a.time)[0];
     if (!found) return;
     // Lua.log 는 게임을 켤 때 새로 생겨요. 그보다 오래된 기록은 지난번에 한 판이에요.
     try { if (found.time < fs.statSync(path.join(path.dirname(found.f), 'Lua.log')).birthtimeMs) return; } catch { /* 없으면 그냥 읽어요 */ }
-    const other = sizeOf(path.join(path.dirname(found.f), 'City_BuildQueue.csv')), names = known();
-    const key = [found.f, found.time, found.size, other?.time, other?.size, names].join();
+    const other = sizeOf(path.join(path.dirname(found.f), 'City_BuildQueue.csv')), names = known(), who = civ();
+    const key = [found.f, found.time, found.size, other?.time, other?.size, names, who].join();
     if (key === seen) return;
-    try { const g = parse(fs.readFileSync(found.f, 'utf8'), other ? fs.readFileSync(other.f, 'utf8') : '', names); seen = key; if (g) tell(g); } catch { /* 게임이 쓰는 중이면 다음번에 다시 읽어요 */ }
+    if (!who && people(path.dirname(found.f)) > 1) return; // 사람과 하는 판인데 누가 나인지 아직 몰라요. 남의 기록을 읽지 않아요
+    try { const g = parse(fs.readFileSync(found.f, 'utf8'), other ? fs.readFileSync(other.f, 'utf8') : '', names, who); seen = key; if (g) tell(g); } catch { /* 게임이 쓰는 중이면 다음번에 다시 읽어요 */ }
   };
   look();
   return setInterval(look, every);
 }
 
-module.exports = { logDirs, parse, watch };
+module.exports = { logDirs, parse, people, watch };

@@ -16,7 +16,8 @@ const START = {
 };
 
 // level: easy, even, hard, top (data/level.js 참고)  civ: 문명 (data/civs.js 참고)
-function plan(a, level = 'easy', civ = 'ROME') {
+// now: 이번 판의 설정 (app.js 의 rules). mp 사람과 하는 판, calm 야만인 없음, mixed 연구 순서가 섞인 판
+function plan(a, level = 'easy', civ = 'ROME', now = {}) {
   const M = '채광(Mining)', A = '목축업(Animal Husbandry)', B = '궁술(Archery)', P = '도예(Pottery)', W = '문자(Writing)', I = '관개(Irrigation)', S = '항해술(Sailing)';
   const bad = a.land === 2, dry = a.water === 2;
   const where = [
@@ -31,10 +32,10 @@ function plan(a, level = 'easy', civ = 'ROME') {
     ['정찰병', '정찰병', '개척자', '투석병', '개척자'],
     ['정찰병', '투석병', '건설자', '개척자', '개척자'],
   ][a.land] || ['정찰병', '투석병', '개척자', '건설자', '개척자'];
-  const tough = level === 'hard' || level === 'top';
+  const tough = level === 'hard' || level === 'top' || now.mp;
   // 어려운 난이도는 이웃이 일찍 쳐들어오니, 개척자보다 투석병을 하나 더 먼저 뽑아요
   if (tough) { build.splice(build.indexOf('개척자'), 0, '투석병'); build.pop(); }
-  const buildWhy = (tough ? '이 난이도는 이웃이 일찍 쳐들어올 수 있어서 투석병을 하나 더 먼저 뽑아요. ' : '') + ([
+  const buildWhy = (tough ? (now.mp ? '사람은' : '이 난이도는 이웃이') + ' 일찍 쳐들어올 수 있어서 투석병을 하나 더 먼저 뽑아요. ' : '') + ([
     '생산력이 좋은 땅이라 개척자를 빨리 뽑을 수 있어요.',
     '평지는 생산력이 낮아요. 건설자로 땅을 먼저 키우면 그다음이 빨라져요.',
     '여기는 오래 있을 땅이 아니에요. 정찰병 둘로 좋은 땅을 빨리 찾아서 두 번째 도시를 거기에 펴요.',
@@ -43,6 +44,7 @@ function plan(a, level = 'easy', civ = 'ROME') {
   const first = [[M], [A], [P, I], [S], [M]][a.res] || [M];
   const tech = [...new Set([...first, ...(a.mtn === 0 ? [M, P, W, A, B] : [M, A, B, P, W])])].slice(0, 5);
   const warn = [];
+  if (now.mixed) warn.push('연구 순서가 섞인 판이에요. 아래 연구 순서는 참고만 하고, 지금 고를 수 있는 것 중에서 골라요.');
   if (dry) warn.push(`물이 없는 도시는 인구가 금방 멈춰요. 나중에 ${civ === 'ROME' ? '목욕탕을' : '송수로를'} 제일 먼저 지을 도시예요.`);
   if (bad && a.water !== 0) warn.push('첫 판치고 어려운 땅이에요. Esc를 누르고 [다시 시작|Restart]을 고르면 설정은 그대로 두고 지도만 새로 나와요. 연습이니까 다시 뽑아도 괜찮아요.');
   else if (bad) warn.push('첫 도시가 조금 약해도 괜찮아요. 두 번째 도시를 좋은 땅에 펴면 금방 따라잡아요.');

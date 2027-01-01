@@ -130,7 +130,7 @@ function picture(s, g, from, to) {
   const far = Math.ceil(g.dist(from, to) / 2) + 2;
   const tiles = g.around(mid, far + 1).filter(x => x.q && Math.min(g.dist(x.p, from), g.dist(x.p, to)) < 4).map(x => ({ x: x.dx, y: x.up, t: x.q.t, f: x.q.f, r: x.q.r, fl: x.q.fl, o: x.q.o, i: x.q.i }));
   const at = p => { const [x, y] = g.diff(mid, p); return { x, y }; };
-  return { tiles, from: at(from), to: at(to) };
+  return { tiles, from: at(from), to: at(to), mid, a: from, b: to };
 }
 
 // 개척자 하나가 갈 자리. 첫 도시는 빨리 펴는 게 중요하고, 그다음부터는 좋은 자리가 더 중요해요.

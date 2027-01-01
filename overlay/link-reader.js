@@ -7,7 +7,7 @@ const { StringDecoder } = require('node:string_decoder');
 const TAG = 'OMT|1|';
 const fresh = on => ({
   on, turn: 0, civ: '', speed: '', diff: '', rules: '', lang: '', w: 0, h: 0, north: 1, odd: 1, gold: null, goldPer: null,
-  units: [], cities: [], others: [], rec: [], techs: [], tech: '', civics: [], civic: '', plots: {}, errors: [],
+  mp: false, vic: null, last: 0, first: 1, era: '', calm: false, modes: [], units: [], cities: [], others: [], rec: [], techs: [], tech: '', civics: [], civic: '', plots: {}, errors: [],
 });
 const num = t => { const n = parseFloat(t); return Number.isFinite(n) ? n : 0; };
 const items = lines => lines.join(';').split(';').filter(Boolean).map(x => x.split(','));
@@ -21,6 +21,9 @@ const READ = {
     s.diff = { CHIEFTAIN: 'chief' }[(g.diff || '').replace(/^DIFFICULTY_/, '')] || (g.diff || '').replace(/^DIFFICULTY_/, '').toLowerCase();
     s.lang = /[가-힣]/.test(g.settler || '') ? 'ko' : /^[\x20-\x7e]+$/.test(g.settler || '') ? 'en' : '';
     [s.w, s.h] = (g.size || '').split(' ').map(num);
+    // 이번 판의 설정: 사람과 하는 판, 켜 둔 승리, 마지막 턴, 시작 턴과 시대, 야만인 없음, 게임 모드
+    s.mp = g.mp === '1'; s.vic = g.vic ? g.vic.split(' ') : null; s.last = num(g.last); s.first = Math.max(1, num(g.first));
+    s.era = g.era || ''; s.calm = g.calm === '1'; s.modes = (g.modes || '').split(' ').filter(Boolean);
     // 오른쪽 위 칸이 어디인지 보면, 어느 줄이 밀려 있는지와 어느 쪽이 위인지 알 수 있어요
     const [dx, dy, row] = (g.ne || '0 1 0').split(' ').map(num);
     s.north = dy < 0 ? -1 : 1; s.odd = dx ? row : 1 - row;
@@ -52,7 +55,7 @@ function reader() {
     line(l) {
       const at = l.indexOf(TAG); if (at < 0) return false;
       const [kind, , ...rest] = l.slice(at + TAG.length).split('|'), text = rest.join('|').trim();
-      if (kind === 'S') { s = fresh(text === 'on'); box = null; return true; } // 새 판을 켰거나 불러왔어요
+      if (kind === 'S') { s = fresh(text === 'on'); box = null; return true; } // 새 판을 켰거나 불러왔어요. 한 컴퓨터에서 번갈아 하는 판이면 꺼져 있어요
       if (kind === 'B') { box = { turn: num(text), kinds: {} }; return false; }
       if (!box) return false;
       if (kind !== 'E') { if (READ[kind]) (box.kinds[kind] ||= []).push(text); return false; }

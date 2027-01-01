@@ -1,7 +1,7 @@
 const { test, expect } = require('@playwright/test');
 const { spawn } = require('node:child_process');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
-const { logDirs, parse, watch } = require('../overlay/log-reader.js');
+const { logDirs, parse, people, watch } = require('../overlay/log-reader.js');
 const { gate, isOn } = require('../overlay/game-on.js');
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'omt-'));
 
@@ -64,6 +64,20 @@ test('로마가 아니어도 내 도시만 골라 읽는다', () => {
   // 막 편 도시는 이름이 아직 확실하지 않아서 한 턴 기다려요. 연결 모드가 이름을 알려 주면 바로 읽어요.
   const two = [HEAD, row(1, 'EGYPT', 0), row(2, 'EGYPT', 1)].join('\n'), q2 = [QHEAD, make(2, 'RA_KEDET', 'UNIT_SCOUT', 6, 30)].join('\n');
   expect(parse(two, q2).making).toEqual([]); expect(parse(two, q2, ['LOC_CITY_NAME_RA_KEDET']).making).toHaveLength(1);
+});
+test('멀티플레이에서는 방장이 아니라 내 기록만 읽는다', async () => {
+  const stats = [HEAD, row(8, 'EGYPT', 3, { gold: 999 }), row(8, 'KOREA', 1, { gold: 12 }), row(8, 'ROME', 2)].join('\n'), q = [QHEAD, make(8, 'RA_KEDET', 'UNIT_BUILDER', 6, 50), make(8, 'SEOUL', 'UNIT_SCOUT', 6, 30)].join('\n');
+  const mine = parse(stats, q, ['LOC_CITY_NAME_SEOUL'], 'KOREA'); expect(mine).toMatchObject({ civ: 'KOREA', cities: 1, gold: 12 }); expect(mine.making.map(m => m.city)).toEqual(['SEOUL']); expect(JSON.stringify(mine)).not.toMatch(/EGYPT|999|KEDET/);
+  expect(parse(stats, q, [], 'JAPAN')).toBeNull(); expect(parse([HEAD, row(8, 'KOREA', 3), row(8, 'KOREA', 1)].join('\n'), '', [], 'KOREA')).toBeNull(); // 같은 문명이 둘이면 누가 나인지 몰라요
+  // 사람이 둘 이상인데 모드가 내 문명을 안 알려 줬으면 아무것도 안 읽어요
+  const dir = tmp(), seat = n => ({ type: 'x', value: { SLOT_STATUS: { type: 'x', value: n } } }), config = (...s) => fs.writeFileSync(path.join(dir, 'GameCoreAppConfig.log'), 'Config x\r\n' + JSON.stringify(Object.fromEntries(s.map((n, i) => ['PLAYER_' + i, seat(n)]))) + '\r\n');
+  expect(people(dir)).toBe(0); config(3, 1, 1, 2); expect(people(dir)).toBe(1); config(3, 3, 1, 2); expect(people(dir)).toBe(2);
+  let who = ''; const got = [], id = watch(g => got.push(g.civ), [dir], 20, () => [], () => who); fs.writeFileSync(path.join(dir, 'Player_Stats.csv'), stats);
+  await new Promise(r => setTimeout(r, 120)); expect(got).toEqual([]); who = 'KOREA'; await expect.poll(() => got).toEqual(['KOREA']); clearInterval(id);
+});
+test('패치 번호가 프로그램 버전과 같다', () => {
+  const PATCH = new Function(fs.readFileSync('web/data/patch.js', 'utf8') + ';return PATCH')(), v = f => JSON.parse(fs.readFileSync(f, 'utf8')).version;
+  expect(PATCH.version).toBe(v('package.json')); expect(v('package-lock.json')).toBe(v('package.json')); expect(PATCH.no).toBeGreaterThan(7);
 });
 test('파일이 바뀌면 다시 알려 준다', async () => {
   const dir = tmp(), f = path.join(dir, 'Player_Stats.csv'), got = [];

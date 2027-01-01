@@ -5,8 +5,11 @@
 -- It prints what the local player can ALREADY SEE to Lua.log:
 --   * tiles that player has revealed (never the fog of war)
 --   * that player's own units, cities, gold and research
---   * cities of others that stand on revealed tiles (only where they are)
--- It never changes the game, never gives orders, and stays off in multiplayer.
+--   * cities of others that player has in sight, or had since the game was loaded
+--     (only where they are)
+--   * the settings of this game that its own screens show (victories, game modes)
+-- It never changes the game and never gives orders. In multiplayer it reads only
+-- this player's own view. It stays off in hotseat, where players share a screen.
 --
 -- Lines look like:  OMT|1|<kind>|<report number>|<text>
 --   S start (on/off)   B report begins, with the turn   E report ends
@@ -25,6 +28,7 @@ local MIN_GAP = 0.5 -- seconds between two reports
 local MAX_SPOTS = 5 -- settle spots to ask for, as many as the game itself shows
 
 local m_sent = {} -- plot index -> text printed for it last time
+local m_cities = {} -- plot index -> city of another player, as last seen
 local m_lens = {} -- plot index -> lens letter printed for it last time
 local m_last = {} -- kind -> text printed for it last time
 local m_lines = {} -- lines of the report being written
@@ -111,6 +115,14 @@ end
 -- What the player knows
 -- ---------------------------------------------------------------------------
 
+local VICTORIES = { "TECHNOLOGY", "CULTURE", "CONQUEST", "RELIGIOUS", "DIPLOMATIC", "SCORE" }
+local MODES = { "APOCALYPSE", "BARBARIAN_CLANS", "DRAMATICAGES", "HEROES", "MONOPOLIES", "SECRETSOCIETIES", "TOWERDEFENSE", "TREE_RANDOMIZER" }
+
+local function isSet(key)
+	local value = GameConfiguration.GetValue(key)
+	return value == true or value == 1
+end
+
 local function reportGame(me)
 	local config = PlayerConfigurations[me]
 	local facts = {}
@@ -149,6 +161,27 @@ local function reportGame(me)
 		local x, y = math.floor(w / 2), math.floor(h / 2)
 		local plot = Map.GetAdjacentPlot(x, y, DirectionTypes.DIRECTION_NORTHEAST)
 		return (plot:GetX() - x) .. " " .. (plot:GetY() - y) .. " " .. (y % 2)
+	end)
+	add("mp", function() return GameConfiguration.IsAnyMultiplayer() and 1 or 0 end)
+	-- Which victories are switched on, as in the game's World Rankings.
+	add("vic", function()
+		local on = {}
+		for _, name in ipairs(VICTORIES) do
+			if Game.IsVictoryEnabled("VICTORY_" .. name) then on[#on + 1] = name end
+		end
+		return #on > 0 and table.concat(on, " ") or "NONE"
+	end)
+	-- The game counts the turn after the last one. 0 or less means no limit.
+	add("last", function() return math.max(0, Game.GetGameEndTurn() - 1) end)
+	add("first", function() return GameConfiguration.GetStartTurn() end)
+	add("era", function() return strip(GameInfo.Eras[GameConfiguration.GetStartEra()].EraType, "ERA_") end)
+	add("calm", function() return isSet("GAME_NO_BARBARIANS") and 1 or 0 end)
+	add("modes", function()
+		local on = {}
+		for _, name in ipairs(MODES) do
+			if isSet("GAMEMODE_" .. name) then on[#on + 1] = name end
+		end
+		return #on > 0 and table.concat(on, " ") or nil
 	end)
 	listIfNew("G", facts)
 end
@@ -211,21 +244,34 @@ local function reportCities(me)
 	listIfNew("C", items)
 end
 
--- Only where they stand, and only on tiles this player has revealed. x,y,1 if a full civilization
+-- Only where they stand, and only once this player has them in sight. A city
+-- founded in the fog is not printed until someone looks at it. x,y,1 if a full civilization
 local function reportOtherCities(me)
 	local vis = PlayersVisibility[me]
-	local items = {}
+	local now, items = {}, {}
 	for id = 0, 62 do
 		local player = Players[id]
 		if id ~= me and player ~= nil and player:IsAlive() then
 			for _, city in player:GetCities():Members() do
 				local plot = Map.GetPlot(city:GetX(), city:GetY())
-				if plot ~= nil and vis:IsRevealed(plot:GetIndex()) then
-					items[#items + 1] = city:GetX() .. "," .. city:GetY() .. "," .. (player:IsMajor() and "1" or "0")
+				if plot ~= nil and vis:IsVisible(plot:GetIndex()) then
+					now[plot:GetIndex()] = city:GetX() .. "," .. city:GetY() .. "," .. (player:IsMajor() and "1" or "0")
 				end
 			end
 		end
 	end
+	for index in pairs(m_cities) do
+		if vis:IsVisible(index) then
+			m_cities[index] = nil -- looked again, so what is there now counts
+		end
+	end
+	for index, text in pairs(now) do
+		m_cities[index] = text
+	end
+	for _, text in pairs(m_cities) do
+		items[#items + 1] = text
+	end
+	table.sort(items)
 	listIfNew("F", items)
 end
 
@@ -301,11 +347,12 @@ end
 -- x,y,terrain letter,feature,resource:class,flags,food/production/gold,owner,improvement
 -- flags: h hill  m mountain  z cannot be entered  w water  k lake  r river  f fresh water  c coast
 --        x city  n district  1 river on the east side  2 south-east  3 south-west
-local function describe(plot, index, me)
+-- What people built or own is left out when the tile is not in sight right now.
+local function describe(plot, index, me, seen)
 	local terrain = GameInfo.Terrains[plot:GetTerrainType()]
 	local letter = terrain ~= nil and string.lower(string.sub(strip(terrain.TerrainType, "TERRAIN_"), 1, 1)) or "x"
 	local feature = GameInfo.Features[plot:GetFeatureType()]
-	local improvement = GameInfo.Improvements[plot:GetImprovementType()]
+	local improvement = seen and GameInfo.Improvements[plot:GetImprovementType()] or nil
 	local flags = ""
 	if plot:IsHills() then flags = flags .. "h" end
 	if plot:IsMountain() then flags = flags .. "m" end
@@ -315,14 +362,14 @@ local function describe(plot, index, me)
 	if plot:IsRiver() then flags = flags .. "r" end
 	if plot:IsFreshWater() then flags = flags .. "f" end
 	if plot:IsCoastalLand() then flags = flags .. "c" end
-	if plot:IsCity() then flags = flags .. "x" end
-	if plot:GetDistrictType() >= 0 then flags = flags .. "n" end
+	if seen and plot:IsCity() then flags = flags .. "x" end
+	if seen and plot:GetDistrictType() >= 0 then flags = flags .. "n" end
 	if plot:IsRiver() then
 		if try(function() return plot:IsWOfRiver() end, false) then flags = flags .. "1" end
 		if try(function() return plot:IsNWOfRiver() end, false) then flags = flags .. "2" end
 		if try(function() return plot:IsNEOfRiver() end, false) then flags = flags .. "3" end
 	end
-	local owner = plot:GetOwner()
+	local owner = seen and plot:GetOwner() or -1
 	return table.concat({
 		plot:GetX(), plot:GetY(), letter,
 		feature ~= nil and strip(feature.FeatureType, "FEATURE_") or "",
@@ -340,10 +387,11 @@ local function reportMap(me)
 	local w, h = Map.GetGridSize()
 	local items = {}
 	for index = 0, w * h - 1 do
-		if vis:IsRevealed(index) and (m_sent[index] == nil or vis:IsVisible(index)) then
+		local seen = vis:IsVisible(index)
+		if vis:IsRevealed(index) and (m_sent[index] == nil or seen) then
 			local plot = Map.GetPlotByIndex(index)
 			if plot ~= nil then
-				local text = describe(plot, index, me)
+				local text = describe(plot, index, me, seen)
 				if m_sent[index] ~= text then
 					m_sent[index] = text
 					items[#items + 1] = text
@@ -445,18 +493,10 @@ local function onShutdown()
 	m_watching = {}
 end
 
-local function isMultiplayer()
-	for _, name in ipairs({ "IsAnyMultiplayer", "IsNetworkMultiplayer", "IsHotseat" }) do
-		if try(function() return GameConfiguration[name]() end, false) == true then
-			return true
-		end
-	end
-	return false
-end
-
 local function start()
-	if isMultiplayer() then
-		print(TAG .. "S|0|off multiplayer")
+	-- Players of a hotseat game share one screen and would read each other's map.
+	if try(function() return GameConfiguration.IsHotseat() end, false) == true then
+		print(TAG .. "S|0|off hotseat")
 		return
 	end
 	print(TAG .. "S|0|on")

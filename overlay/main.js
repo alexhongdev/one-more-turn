@@ -18,14 +18,31 @@ app.setPath('userData', process.env.OMT_DATA || path.join(app.getPath('appData')
 
 let win, through = false, folded = false, tall = 680; // tall: 접기 전 높이
 const boundsFile = () => path.join(app.getPath('userData'), 'window.json');
+const keepBounds = () => { try { const b = win.getBounds(); fs.writeFileSync(boundsFile(), JSON.stringify({ ...b, height: Math.max(folded ? tall : b.height, 300) })); } catch { /* 위치 저장 실패는 괜찮아요 */ } };
+
+// 화면 안에만 있게 해요. 화면보다 크면 줄이고, 밖으로 나가면 가장자리에 붙여요
+function inside(b, d) {
+  const width = Math.min(b.width, d.width), height = Math.min(b.height, d.height);
+  return { width, height, x: Math.min(d.x + d.width - width, Math.max(d.x, b.x)), y: Math.min(d.y + d.height - height, Math.max(d.y, b.y)) };
+}
+const putInside = () => { const b = win.getBounds(), to = inside(b, screen.getDisplayMatching(b).bounds); if (['x', 'y', 'width', 'height'].some(k => b[k] !== to[k])) win.setBounds(to); };
+
+// 창 아무 데나 잡고 끌어서 옮기기. 마우스가 움직인 만큼 창도 움직여요. 크기는 잡았을 때 그대로예요.
+let grab = null;
+function drag(what) {
+  if (what === 'start') grab = { from: screen.getCursorScreenPoint(), b: win.getBounds() };
+  if (what === 'end' && grab) { grab = null; keepBounds(); }
+  if (what !== 'move' || !grab) return;
+  const at = screen.getCursorScreenPoint(), { b, from } = grab;
+  win.setBounds(inside({ ...b, x: b.x + at.x - from.x, y: b.y + at.y - from.y }, screen.getDisplayNearestPoint(at).bounds)); // 모니터가 둘이면 마우스가 있는 쪽으로 넘어가요
+}
 
 function open() {
   const area = screen.getPrimaryDisplay().workArea;
   let b = { width: 360, height: Math.min(680, area.height - 110), x: area.x + area.width - 380, y: area.y + 90 };
   try {
     const old = JSON.parse(fs.readFileSync(boundsFile(), 'utf8'));
-    const d = screen.getDisplayMatching(old).workArea; // 모니터가 바뀌어도 화면 밖으로 안 나가게
-    if (old.x < d.x + d.width - 60 && old.x + old.width > d.x + 60 && old.y >= d.y && old.y < d.y + d.height - 60) b = old;
+    if (['x', 'y', 'width', 'height'].every(k => Number.isFinite(old[k]))) b = inside(old, screen.getDisplayMatching(old).bounds); // 모니터가 바뀌어도 화면 안에
   } catch { /* 처음 켰을 때 */ }
   win = new BrowserWindow({
     ...b, minWidth: 320, minHeight: 90, frame: false, transparent: true, hasShadow: false, maximizable: false, fullscreenable: false,
@@ -37,7 +54,8 @@ function open() {
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', e => e.preventDefault());
   win.once('ready-to-show', () => win.showInactive());
-  win.on('close', () => { try { const b = win.getBounds(); fs.writeFileSync(boundsFile(), JSON.stringify({ ...b, height: Math.max(folded ? tall : b.height, 300) })); } catch { /* 위치 저장 실패는 괜찮아요 */ } });
+  win.on('resized', putInside);
+  win.on('close', keepBounds);
   win.loadFile(path.join(web, 'index.html'));
 }
 
@@ -62,11 +80,13 @@ else {
       return mod.state(at);
     });
     ipcMain.on('close', () => app.quit());
-    ipcMain.on('fold', (e, on) => { const [w, h] = win.getSize(); if (on && !folded) tall = h; folded = on; win.setSize(w, on ? 92 : tall); });
+    ipcMain.on('drag', (e, what) => drag(what));
+    ipcMain.on('fold', (e, on) => { const [w, h] = win.getSize(); if (on && !folded) tall = h; folded = on; win.setSize(w, on ? 92 : tall); if (!on) putInside(); });
+    screen.on('display-metrics-changed', putInside); screen.on('display-removed', putInside);
     globalShortcut.register('CommandOrControl+Shift+H', () => win.isVisible() ? win.hide() : win.showInactive());
     globalShortcut.register('CommandOrControl+Shift+J', () => { through = !through; win.setIgnoreMouseEvents(through); win.setOpacity(through ? .6 : 1); });
     watchLink(s => door.tell('land', s), logDirs().map(logPath));
-    watch(g => door.tell('game', g), logDirs(), 2000, () => door.last.land?.cities.map(c => c.key) || []);
+    watch(g => door.tell('game', g), logDirs(), 2000, () => door.last.land?.cities.map(c => c.key) || [], () => door.last.land?.civ || '');
     door.check(); setInterval(door.check, 10000);
   });
   app.on('window-all-closed', () => app.quit());

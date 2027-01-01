@@ -42,6 +42,7 @@ GameInfo = {
 	Technologies = named("TechnologyType", WORLD.names.techs),
 	Civics = named("CivicType", { "CIVIC_CODE_OF_LAWS", "CIVIC_CRAFTSMANSHIP" }),
 	GameSpeeds = named("GameSpeedType", { "GAMESPEED_MARATHON", "GAMESPEED_STANDARD", "GAMESPEED_ONLINE" }),
+	Eras = named("EraType", { "ERA_ANCIENT", "ERA_CLASSICAL", "ERA_MEDIEVAL", "ERA_RENAISSANCE" }),
 	Difficulties = named("DifficultyType", { "DIFFICULTY_SETTLER", "DIFFICULTY_CHIEFTAIN", "DIFFICULTY_PRINCE" }),
 }
 for name in pairs({ UnitType = 1 }) do
@@ -64,18 +65,26 @@ local function guarded(index, fn)
 		return fn(tile(index))
 	end
 end
+-- What people built or own may only be read while the tile is in sight.
+local function insight(index, fn)
+	return function()
+		if not tile(index).visible then CHEATS[#CHEATS + 1] = "fog " .. index end
+		return fn(tile(index))
+	end
+end
 local function plotAt(index)
 	if index == nil or index < 0 or index >= WORLD.w * WORLD.h then return nil end
 	if plots[index] == nil then
 		local get = function(fn) return guarded(index, fn) end
+		local look = function(fn) return insight(index, fn) end
 		plots[index] = {
 			GetIndex = function() return index end,
 			GetX = function() return index % WORLD.w end,
 			GetY = function() return math.floor(index / WORLD.w) end,
 			GetTerrainType = get(function(t) return indexOf("Terrains", t.terrain) end),
 			GetFeatureType = get(function(t) return indexOf("Features", t.feature) end),
-			GetImprovementType = get(function(t) return indexOf("Improvements", t.improvement) end),
-			GetDistrictType = get(function(t) return t.district and 0 or -1 end),
+			GetImprovementType = look(function(t) return indexOf("Improvements", t.improvement) end),
+			GetDistrictType = look(function(t) return t.district and 0 or -1 end),
 			GetResourceType = get(function(t) CHEATS[#CHEATS + 1] = "raw resource" return indexOf("Resources", t.resource) end),
 			IsHills = get(function(t) return t.hills == true end),
 			IsMountain = get(function(t) return t.mountain == true end),
@@ -85,11 +94,11 @@ local function plotAt(index)
 			IsRiver = get(function(t) return t.river ~= nil end),
 			IsFreshWater = get(function(t) return t.fresh == true end),
 			IsCoastalLand = get(function(t) return t.coastal == true end),
-			IsCity = get(function(t) return t.city == true end),
+			IsCity = look(function(t) return t.city == true end),
 			IsWOfRiver = get(function(t) return t.river ~= nil and string.find(t.river, "1") ~= nil end),
 			IsNWOfRiver = get(function(t) return t.river ~= nil and string.find(t.river, "2") ~= nil end),
 			IsNEOfRiver = get(function(t) return t.river ~= nil and string.find(t.river, "3") ~= nil end),
-			GetOwner = get(function(t) return t.owner or -1 end),
+			GetOwner = look(function(t) return t.owner or -1 end),
 		}
 		plots[index].GetYield = function(_, kind)
 			if not tile(index).revealed then CHEATS[#CHEATS + 1] = "yield " .. index end
@@ -192,11 +201,18 @@ PlayerConfigurations = { [0] = {
 } }
 
 -- The game itself ---------------------------------------------------------
-Game = { GetLocalPlayer = function() return 0 end, GetCurrentGameTurn = function() return WORLD.turn end }
+Game = { GetLocalPlayer = function() return 0 end, GetCurrentGameTurn = function() return WORLD.turn end,
+	GetGameEndTurn = function() return WORLD.last + 1 end,
+	IsVictoryEnabled = function(name) for _, v in ipairs(WORLD.victories) do if "VICTORY_" .. v == name then return true end end return false end,
+}
 GameConfiguration = {
 	GetGameSpeedType = function() return indexOf("GameSpeeds", "GAMESPEED_" .. WORLD.speed) end,
 	MakeHash = function(text) return GameInfo.Difficulties[text].Hash end,
-	IsAnyMultiplayer = function() return WORLD.multiplayer == true end,
+	IsAnyMultiplayer = function() return WORLD.multiplayer == true or WORLD.hotseat == true end,
+	IsHotseat = function() return WORLD.hotseat == true end,
+	GetValue = function(key) return WORLD.settings[key] end,
+	GetStartEra = function() return GameInfo.Eras["ERA_" .. WORLD.era].Hash end,
+	GetStartTurn = function() return WORLD.first end,
 }
 Locale = { Lookup = function(key)
 	if key == "LOC_UNIT_SETTLER_NAME" then return WORLD.settlerName end

@@ -17,7 +17,7 @@ const names = {
 };
 
 // north: 위쪽이 +1 인지 -1 인지, odd: 반 칸 밀린 줄이 홀수 줄(1)인지 짝수 줄(0)인지
-function world({ rows, north = 1, odd = 1, see = [], tiles = {}, me = {}, others = [], recommended = [], ...o }) {
+function world({ rows, north = 1, odd = 1, see = [], fog = [], tiles = {}, me = {}, others = [], recommended = [], ...o }) {
   const h = rows.length, w = rows[0].length, at = (x, y) => y * w + x, list = [];
   const half = y => (((y % 2) + 2) % 2 === odd ? 1 : 0);
   const near = (x, y, n) => { const out = []; for (let b = 0; b < h; b++) for (let a = 0; a < w; a++) { let dx = Math.abs(2 * a + half(b) - 2 * x - half(y)); dx = Math.min(dx, 2 * w - dx); const dy = Math.abs(b - y); if (dy + Math.max(0, (dx - dy) / 2) <= n) out.push([a, b]); } return out; };
@@ -31,6 +31,7 @@ function world({ rows, north = 1, odd = 1, see = [], tiles = {}, me = {}, others
     });
   }
   for (const [x, y, n] of see) for (const [a, b] of near(x, y, n)) Object.assign(list[at(a, b)], { revealed: true, visible: true });
+  for (const [x, y, n] of fog) for (const [a, b] of near(x, y, n)) list[at(a, b)].revealed = true; // 전에 봤지만 지금은 안개에 가린 땅
   const cities = [...(me.cities || []), ...others.flatMap(p => p.cities)], lens = { f: [], c: [], n: [], x: [] };
   for (const c of me.cities || []) { for (const [a, b] of near(c.x, c.y, 1)) list[at(a, b)].owner = 0; Object.assign(list[at(c.x, c.y)], { city: true, district: true }); }
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
@@ -41,7 +42,7 @@ function world({ rows, north = 1, odd = 1, see = [], tiles = {}, me = {}, others
     lens[close ? 'x' : t.fresh ? 'f' : t.coastal ? 'c' : 'n'].push(at(x, y));
   }
   return {
-    w, h, north, odd, tiles: list, lens, names, civ: 'GRAN_COLOMBIA', diff: 'PRINCE', speed: 'STANDARD', turn: 1, settlerName: 'Settler', ...o,
+    w, h, north, odd, tiles: list, lens, names, civ: 'GRAN_COLOMBIA', diff: 'PRINCE', speed: 'STANDARD', turn: 1, first: 1, last: 500, era: 'ANCIENT', settings: {}, victories: ['TECHNOLOGY', 'CULTURE', 'CONQUEST', 'RELIGIOUS', 'DIPLOMATIC', 'SCORE'], settlerName: 'Settler', ...o,
     recommended: recommended.map(([x, y]) => at(x, y)),
     players: [{ gold: 10, goldPer: 5, techs: [], civics: [], ...me }, ...others],
   };

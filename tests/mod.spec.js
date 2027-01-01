@@ -31,8 +31,29 @@ test('바뀐 게 없으면 안 적고, 바뀐 것만 적는다', async () => {
   await g.change(world({ ...start, turn: 2, me: { ...start.me, gold: 30 } }), 'fire("TreasuryChanged", 0)'); expect((await g.lines()).map(l => l.split('|')[2])).toEqual(['B', 'M', 'E']);
   await g.change(world({ ...start, turn: 2, me: { ...start.me, gold: 50 } }), 'fire("TreasuryChanged", 3)'); expect(await g.lines()).toEqual([]); // 남의 돈 소식에는 안 움직여요
 });
-test('멀티플레이에서는 꺼져 있고, 게임을 끄면 깨끗이 빠진다', async () => {
-  const off = await play(world({ ...start, multiplayer: true })), lines = await off.lines(), r = reader();
+test('멀티플레이에서도 내 화면에 보이는 것만 읽는다', async () => {
+  const g = await play(world({ ...start, multiplayer: true, others: [{ major: true, cities: [{ x: 16, y: 5 }] }] })), r = reader(); for (const l of await g.lines()) r.line(l);
+  expect(r.state).toMatchObject({ on: true, mp: true, others: [], errors: [] }); expect(r.state.units).toHaveLength(1); expect(await g.cheats()).toBe('');
+});
+test('안개 속에 새로 생긴 도시는, 가서 볼 때까지 모른다', async () => {
+  const city = [{ major: true, cities: [{ x: 14, y: 5 }] }], r = reader(), fog = [[14, 5, 2]], own = { '14,5': { owner: 1, improvement: 'IMPROVEMENT_PLANTATION', district: true, city: true } };
+  const g = await play(world({ ...start, fog, others: city, tiles: own })), read = async () => { for (const l of await g.lines()) r.line(l); return r.state; };
+  expect(await read()).toMatchObject({ others: [], errors: [] }); expect(r.state.plots['14,5']).toMatchObject({ o: '', i: '', fl: '' }); expect(await g.cheats()).toBe('');
+  // 정찰병이 가서 보면 알게 되고, 떠난 뒤에도 기억해요
+  await g.change(world({ ...start, see: [...start.see, [14, 5, 1]], fog, others: city, tiles: own })); expect((await read()).others).toEqual([[14, 5, 1]]); expect(r.state.plots['14,5']).toMatchObject({ o: 'o', i: 'PLANTATION' });
+  await g.change(world({ ...start, fog, others: [], tiles: {} })); expect((await read()).others).toEqual([[14, 5, 1]]);
+  // 다시 가서 없어진 걸 봐야 지워요
+  await g.change(world({ ...start, see: [...start.see, [14, 5, 1]], fog, others: [], tiles: {} })); expect((await read()).others).toEqual([]); expect(r.state.plots['14,5'].o).toBe(''); expect(await g.cheats()).toBe('');
+});
+test('이번 판의 설정을 읽는다', async () => {
+  const read = async o => { const g = await play(world({ ...start, ...o })), r = reader(); for (const l of await g.lines()) r.line(l); return r.state; };
+  expect(await read({})).toMatchObject({ mp: false, last: 500, first: 1, era: 'ANCIENT', calm: false, modes: [], vic: ['TECHNOLOGY', 'CULTURE', 'CONQUEST', 'RELIGIOUS', 'DIPLOMATIC', 'SCORE'] });
+  expect(await read({ victories: ['CULTURE'], last: 0, first: 50, turn: 50, era: 'MEDIEVAL', settings: { GAME_NO_BARBARIANS: true, GAMEMODE_HEROES: true, GAMEMODE_APOCALYPSE: false, GAMEMODE_TREE_RANDOMIZER: 1 } }))
+    .toMatchObject({ last: 0, first: 50, era: 'MEDIEVAL', calm: true, modes: ['HEROES', 'TREE_RANDOMIZER'], vic: ['CULTURE'] });
+  expect((await read({ victories: [] })).vic).toEqual(['NONE']);
+});
+test('번갈아 하는 판에서는 꺼져 있고, 게임을 끄면 깨끗이 빠진다', async () => {
+  const off = await play(world({ ...start, hotseat: true })), lines = await off.lines(), r = reader();
   expect(lines).toHaveLength(1); r.line(lines[0]); expect(r.state.on).toBe(false);
   const on = await play(world(start)); expect(await on.run('return listening()')).toBeGreaterThan(8); await on.run('shutdown()'); expect(await on.run('return listening()')).toBe(0);
 });
@@ -73,5 +94,5 @@ test('모드 안내 파일에 적힌 파일이 다 있다', () => {
   const listed = [...info.match(/<Files>[\s\S]*<\/Files>/)[0].matchAll(/<File>(.+?)<\/File>/g)].map(m => m[1]);
   for (const f of listed) expect(fs.existsSync(path.join(at, f))).toBe(true);
   expect(listed.sort()).toEqual(mod.FILES.slice(1).map(f => f.split(path.sep).join('/')).sort());
-  expect(info).toContain('<AffectsSavedGames>0<'); expect(info).toContain('<SupportsMultiplayer>0<');
+  expect(info).toContain('<AffectsSavedGames>0<'); expect(info).toContain('<SupportsMultiplayer>1<');
 });

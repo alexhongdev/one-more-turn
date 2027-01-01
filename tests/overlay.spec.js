@@ -52,9 +52,26 @@ test('게임 위에 뜨고, 기록이 바뀌면 턴이 따라온다', async () =
   await page.click('nav a[href="#first"]'); await page.locator('.all li button').last().scrollIntoViewIfNeeded();
   await expect(page.locator('[data-win=close]')).toBeInViewport();
   if (process.env.SHOT2) await page.screenshot({ path: process.env.SHOT2 });
+  // 창 옮기기: 마우스가 (200, 90) 움직이면 창도 그만큼 움직이고, 크기는 그대로예요
+  const at = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBounds()), from = await at();
+  const area = () => app.evaluate(({ BrowserWindow, screen }) => screen.getDisplayMatching(BrowserWindow.getAllWindows()[0].getBounds()).bounds);
+  const mouse = (x, y) => app.evaluate(({ screen }, p) => { screen.getCursorScreenPoint = () => p; }, { x, y });
+  await mouse(500, 300); await page.evaluate(() => { window.overlay.drag('start'); }); await expect.poll(async () => { await mouse(300, 300); await page.evaluate(() => window.overlay.drag('move')); return (await at()).x; }).toBe(from.x - 200);
+  // 화면 끝까지 밀어도 창 전체가 화면 안에 남아요
+  const d = await area(), push = async (x, y) => { await mouse(x, y); await page.evaluate(() => window.overlay.drag('move')); }, edge = async (x, y, want) => { await push(x, y); await expect.poll(async () => { const b = await at(); return [b.x - d.x, b.y - d.y, d.x + d.width - b.x - b.width, d.y + d.height - b.y - b.height, b.width, b.height]; }).toEqual(want); };
+  const W = d.width - from.width, H = d.height - from.height, far = 9000;
+  await app.evaluate(({ screen }, b) => { screen.getDisplayNearestPoint = () => ({ bounds: b }); }, d); // 마우스를 아무리 멀리 밀어도 같은 화면
+  await edge(-far, -far, [0, 0, W, H, from.width, from.height]); await edge(far, far, [W, H, 0, 0, from.width, from.height]); await edge(far, -far, [W, 0, 0, H, from.width, from.height]);
+  await push(300, 300 + Math.min(90, H)); await expect.poll(async () => (await at()).x).toBe(from.x - 200);
+  await page.evaluate(() => window.overlay.drag('end')); const to = await at(); expect(to).toMatchObject({ width: from.width, height: from.height });
+  await expect.poll(() => JSON.parse(fs.readFileSync(path.join(dir, 'data', 'window.json'), 'utf8')).x).toBe(to.x);
   const tall = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getSize()[1]); expect(tall).toBeGreaterThan(300);
   await page.click('[data-win=fold]');
   await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getSize()[1])).toBeLessThan(120);
+  // 맨 아래에 접어 둔 창을 펴도 화면 밖으로 안 나가요
+  await app.evaluate(({ BrowserWindow }, y) => BrowserWindow.getAllWindows()[0].setPosition(100, y), d.y + d.height - 92); await page.click('[data-win=fold]');
+  await expect.poll(async () => { const b = await at(); return b.height === tall && b.y + b.height <= d.y + d.height && b.y >= d.y; }).toBe(true); await page.click('[data-win=fold]');
+  await expect.poll(async () => (await at()).height).toBeLessThan(120);
   await app.close();
   expect(JSON.parse(fs.readFileSync(path.join(dir, 'data', 'window.json'), 'utf8')).height).toBe(tall); // 접은 채 꺼도 다음에는 원래 크기로 열려요
 });
@@ -67,10 +84,10 @@ test('게임이 꺼져 있으면 지난 판을 안 보여 주고, 켜면 연결�
   const [from, args] = process.platform === 'linux' ? ['/bin/sleep', ['120']] : [process.execPath, ['-e', 'setTimeout(() => {}, 120000)']]; fs.copyFileSync(from, exe); // 가짜 게임 프로그램
   const app = await open(dir, { CIV6_EXE: path.basename(exe, '.exe') }), page = await app.firstWindow(), link = page.locator('#link'); let game;
   try {
-    await page.waitForTimeout(4000); await expect(link).toHaveText('게임 기록을 기다리는 중'); await expect(page.locator('#live')).toBeHidden(); await expect(page.locator('#turn')).not.toHaveValue('45');
+    await page.waitForTimeout(4000); await expect(link).toHaveText('문명 6을 기다리는 중'); await expect(page.locator('#live')).toBeHidden(); await expect(page.locator('#turn')).not.toHaveValue('45');
     game = spawn(exe, args, { stdio: 'ignore' }); await page.waitForTimeout(500);
     fs.writeFileSync(log, head + row(1, 1)); await expect(link).toHaveText('게임과 연결됨', { timeout: 15000 }); await expect(page.locator('#live h2')).toContainText('1턴');
     await page.waitForTimeout(11000); await expect(link).toHaveText('게임과 연결됨'); // 켜진 걸 한 번 확인할 시간
-    game.kill(); await expect(link).toHaveText('게임 기록을 기다리는 중', { timeout: 20000 }); await expect(page.locator('#live')).toBeHidden();
+    game.kill(); await expect(link).toHaveText('문명 6을 기다리는 중', { timeout: 20000 }); await expect(page.locator('#live')).toBeHidden();
   } finally { game?.kill(); await app.close(); }
 });
