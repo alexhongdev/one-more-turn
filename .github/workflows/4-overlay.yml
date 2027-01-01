@@ -1,0 +1,45 @@
+name: 4. 오버레이 프로그램 만들기
+on:
+  workflow_dispatch:
+    inputs:
+      target: { description: "어느 버전으로 만들까요?", type: choice, options: [test, prod], default: test }
+permissions: { contents: read }
+jobs:
+  make:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, name: windows, make: --win portable }
+          - { os: macos-latest, name: mac, make: --mac }
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    defaults: { run: { shell: bash } }
+    env:
+      TARGET: ${{ inputs.target }}
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v7
+        with: { node-version: 22 }
+      - name: 그 서버에 올라가 있는 버전 가져오기
+        run: |
+          git fetch origin site
+          COMMIT=$(git show origin/site:servers.json | node -e 'const s=JSON.parse(require("fs").readFileSync(0,"utf8"))[process.env.TARGET];if(!s||(process.env.TARGET==="test"&&s.verified!==s.commit)){console.error("그 서버에 확인된 버전이 없어요.");process.exit(1)}console.log(s.commit)')
+          git checkout --detach "$COMMIT"
+          npm ci
+          node node_modules/electron/install.js
+          node tools/server.mjs overlay "$TARGET" overlay-web "$COMMIT"
+      - name: 실제로 켜서 확인
+        env: { NO_SERVER: "1" }
+        run: npm run test:overlay
+      - name: 실행 파일 만들기
+        run: npx electron-builder ${{ matrix.make }} --publish never --config overlay/builder.cjs
+      - uses: actions/upload-artifact@v7
+        with:
+          name: one-more-turn-${{ inputs.target }}-${{ matrix.name }}
+          path: |
+            release/one-more-turn*.*
+            !release/*.blockmap
+          if-no-files-found: error

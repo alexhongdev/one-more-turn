@@ -1,0 +1,10 @@
+name: 1. 개발 서버 (올리면 자동)
+on:
+  push: { branches: [main] }
+  workflow_dispatch:
+concurrency: { group: servers, cancel-in-progress: false }
+permissions: { contents: write, pages: write, id-token: write }
+jobs:
+  dev:
+    uses: ./.github/workflows/_server.yml
+    with: { target: dev }

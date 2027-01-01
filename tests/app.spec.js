@@ -1,0 +1,88 @@
+const { test, expect } = require('@playwright/test');
+const AT = { prod: '/one-more-turn/', test: '/one-more-turn/test/', dev: '/one-more-turn/dev/' };
+
+test.beforeEach(async ({ page }) => {
+  page.errors = []; page.on('pageerror', e => page.errors.push(e.message));
+  await page.route(/fonts\.(googleapis|gstatic)\.com/, r => r.abort()); // 글꼴은 검사와 상관없어요
+});
+test.afterEach(async ({ page }) => expect(page.errors).toEqual([]));
+
+// 화면의 버튼을 골고루 눌러 봐요
+async function useEverything(page, at) {
+  await page.goto(at);
+  await page.fill('#turn', '160');
+  await page.click('nav a[href="#victory"]');
+  await page.click('#a-sci-0'); await page.click('.rank button.main');
+  await page.click('nav a[href="#guide"]'); await page.locator('.todo input').first().check();
+  await page.click('nav a[href="#notes"]'); await page.fill('#draft', '메모'); await page.click('[data-act=add]');
+  await page.click('header a'); await page.click('[data-act=askreset]'); await page.click('[data-act=reset]');
+  await expect(page.locator('#turn')).toHaveValue('1');
+}
+
+test('서버마다 표시가 맞고, 운영에는 표시줄이 없다', async ({ page }) => {
+  for (const [name, at] of Object.entries(AT)) {
+    await page.goto(at);
+    expect(await page.evaluate(() => window.ENV.name)).toBe(name);
+    expect(await page.evaluate(() => window.ENV.real)).toBe(name === 'prod');
+    await expect(page.locator('#envbar')).toBeVisible({ visible: name !== 'prod' });
+  }
+});
+
+test('개발과 테스트에서 뭘 해도 운영 기록과 다른 앱 기록은 그대로다', async ({ page }) => {
+  await page.goto('/ien-mate/');
+  const before = { 'one-more-turn-v1': JSON.stringify({ turn: 77, notes: [{ turn: 7, text: '진짜 메모' }] }), 'ien-mate-progress': '소중한 공부 기록' };
+  await page.evaluate(b => Object.entries(b).forEach(([k, v]) => localStorage.setItem(k, v)), before);
+  await useEverything(page, AT.dev);
+  await useEverything(page, AT.test);
+  const after = await page.evaluate(() => ({ ...localStorage }));
+  for (const k in before) expect(after[k]).toBe(before[k]);
+  expect(Object.keys(after).sort()).toEqual(['ien-mate-progress', 'one-more-turn-dev-v1', 'one-more-turn-test-v1', 'one-more-turn-v1']);
+  await page.goto(AT.prod);
+  await expect(page.locator('#turn')).toHaveValue('77');
+  await useEverything(page, AT.prod);
+  expect(await page.evaluate(() => localStorage.getItem('ien-mate-progress'))).toBe(before['ien-mate-progress']);
+});
+
+test('글꼴 말고는 바깥으로 아무것도 보내지 않는다', async ({ page }) => {
+  const out = [];
+  page.on('request', r => { const h = new URL(r.url()).hostname; if (h !== '127.0.0.1' && !/^fonts\.(googleapis|gstatic)\.com$/.test(h)) out.push(r.url()); });
+  for (const at of Object.values(AT)) await useEverything(page, at);
+  expect(out).toEqual([]);
+  expect(await page.evaluate(() => fetch('/one-more-turn/version.json').then(() => '보내짐', () => '막힘'))).toBe('막힘');
+});
+
+test('길잡이, 추천, 카드, 메모가 제대로 움직인다', async ({ page }) => {
+  await page.goto(AT.prod);
+  await expect(page.locator('.todo li')).toHaveCount(3);
+  await page.click('[data-step="10"]'); await expect(page.locator('#turn')).toHaveValue('10');
+  await page.fill('#turn', '120'); await expect(page.locator('#stagename')).toHaveText('승리 방향 정하기');
+  await page.click('nav a[href="#victory"]'); await expect(page.locator('.rank li')).toHaveCount(5);
+  await page.click('#a-rel-2'); await expect(page.locator('.rank li.off')).toContainText('종교 승리');
+  await page.click('#a-sci-0'); await expect(page.locator('.rank li').first()).toContainText('과학 승리');
+  await page.click('.rank button.main'); await page.click('nav a[href="#guide"]'); await expect(page.locator('.todo li')).toHaveCount(3);
+  await page.click('header a'); await page.selectOption('#ed', 'base');
+  await page.click('nav a[href="#victory"]'); await expect(page.locator('.rank li')).toHaveCount(4);
+  await page.click('nav a[href="#cards"]'); await page.fill('#q', '스파이'); await expect(page.locator('details')).toHaveCount(1);
+  await page.click('nav a[href="#notes"]'); await page.fill('#draft', '<img src=x onerror=boom()>'); await page.click('[data-act=add]');
+  await page.reload(); await expect(page.locator('.notes span')).toHaveText('<img src=x onerror=boom()>');
+});
+
+test('휴대폰에서 옆으로 넘치지 않는다', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 760 });
+  for (const h of ['guide', 'victory', 'cards', 'notes', 'setup']) {
+    await page.goto(AT.test + '#' + h);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  }
+});
+
+test('카드와 길잡이 글에 빠진 곳이 없다', async ({ page }) => {
+  await page.goto(AT.prod);
+  const bad = await page.evaluate(() => {
+    const b = [], ids = new Set();
+    for (const c of CARDS) { if (ids.has(c.id)) b.push('이름 겹침 ' + c.id); ids.add(c.id); if (!CATS.includes(c.cat) || !c.t || !c.why || !c.do?.length) b.push('빠짐 ' + c.id); }
+    CIV.stages.forEach((s, i) => { if (!s.todo.length || (i && s.from !== CIV.stages[i - 1].to + 1)) b.push('턴 구간 ' + s.id); });
+    for (const [k, v] of Object.entries(VICTORY)) for (const p of ['mid', 'late', 'end']) if (v.tasks[p]?.length !== 2) b.push(k + p);
+    return b;
+  });
+  expect(bad).toEqual([]);
+});

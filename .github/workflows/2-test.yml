@@ -1,0 +1,8 @@
+name: 2. 테스트 서버로 올리기
+on: workflow_dispatch
+concurrency: { group: servers, cancel-in-progress: false }
+permissions: { contents: write, pages: write, id-token: write }
+jobs:
+  test:
+    uses: ./.github/workflows/_server.yml
+    with: { target: test }

@@ -1,0 +1,7 @@
+node_modules/
+.check-site/
+_site/
+overlay-web/
+release/
+test-results/
+playwright-report/

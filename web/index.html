@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>한 턴 더</title>
+<meta name="claude:search" content="문명 6 초보를 위한 로마 길잡이 웹앱. 지금 턴을 맞추면 할 일 세 가지를 보여 주고, 질문 몇 개로 어울리는 승리를 추천하며, 막히는 상황별 해결 카드를 찾아볼 수 있다. 바다 위 육각형 지도와 붉은 턴 조절 막대가 특징이다. Civ 6 beginner companion, strategy guide.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Do+Hyeon&family=IBM+Plex+Sans+KR:wght@400;600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div id="envbar" hidden></div>
+<div id="win" hidden>
+  <span id="link"></span>
+  <button type="button" data-win="fold">접기</button>
+  <button type="button" data-win="close">닫기</button>
+</div>
+
+<header>
+  <h1>한 턴 더</h1>
+  <p id="sub"></p>
+  <a href="#setup">판 설정</a>
+</header>
+
+<div id="map" role="img" aria-label="이쯤이면 좋은 로마의 모습을 그린 육각형 지도"></div>
+
+<div id="turnbar">
+  <div class="in">
+    <label for="turn">턴</label>
+    <input id="turn" type="number" inputmode="numeric" min="1" max="1500">
+    <div class="steps">
+      <button type="button" data-step="-1" aria-label="1턴 뒤로">−1</button>
+      <button type="button" data-step="1">+1</button>
+      <button type="button" data-step="10">+10</button>
+    </div>
+    <p id="stagename"></p>
+  </div>
+</div>
+
+<nav>
+  <a href="#guide">길잡이</a>
+  <a href="#victory">승리 추천</a>
+  <a href="#cards">상황 카드</a>
+  <a href="#notes">메모</a>
+</nav>
+
+<main id="view"></main>
+
+<footer>
+  <p>혼자 쓰려고 만든 비공식 팬 도구예요. 게임 회사와는 관계가 없어요. 한글판 용어가 조금 다르면 괄호 안 영어 이름으로 찾아보세요.</p>
+</footer>
+
+<script src="env.js"></script>
+<script src="data/rome.js"></script>
+<script src="data/victory.js"></script>
+<script src="data/cards.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

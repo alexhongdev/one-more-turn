@@ -1,0 +1,11 @@
+name: 3. 운영 서버로 올리기
+on:
+  workflow_dispatch:
+    inputs:
+      back: { description: "바로 전 운영 버전으로 되돌리기", type: boolean, default: false }
+concurrency: { group: servers, cancel-in-progress: false }
+permissions: { contents: write, pages: write, id-token: write }
+jobs:
+  prod:
+    uses: ./.github/workflows/_server.yml
+    with: { target: prod, back: "${{ inputs.back }}" }

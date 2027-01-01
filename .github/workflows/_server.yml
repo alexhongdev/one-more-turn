@@ -1,0 +1,74 @@
+# 세 서버가 같이 쓰는 순서예요. 1, 2, 3번 파일이 이걸 불러요.
+name: (공통) 서버에 올리기
+on:
+  workflow_call:
+    inputs:
+      target: { required: true, type: string }
+      back: { required: false, type: boolean, default: false }
+
+jobs:
+  up:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions: { contents: write, pages: write, id-token: write }
+    environment: { name: github-pages, url: "${{ steps.pages.outputs.page_url }}" }
+    env:
+      TARGET: ${{ inputs.target }}
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v7
+        with: { node-version: 22 }
+
+      - name: 지금 서버들의 상태 가져오기
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git ls-remote --exit-code origin refs/heads/site >/dev/null; then
+            git fetch origin site
+            git worktree add -B site _site origin/site
+          else
+            git worktree add --orphan -b site _site
+          fi
+
+      - name: 올릴 버전 고르기 (순서를 안 지키면 여기서 멈춰요)
+        id: pick
+        run: |
+          COMMIT=$(node tools/server.mjs pick "$TARGET" _site "$GITHUB_SHA" ${{ inputs.back && 'back' || '' }})
+          echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"
+          git checkout --detach "$COMMIT"
+
+      - name: 자동 검사
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          npm test
+
+      - name: 이 서버 폴더만 새로 쓰기
+        env: { COMMIT: "${{ steps.pick.outputs.commit }}" }
+        run: |
+          node tools/server.mjs build "$TARGET" _site "$COMMIT"
+          git -C _site add -A
+          git -C _site commit -m "$TARGET <- $COMMIT"
+          git -C _site push origin site
+
+      - uses: actions/upload-pages-artifact@v5
+        with: { path: _site }
+      - id: pages
+        uses: actions/deploy-pages@v5
+
+      - name: 진짜 주소를 열어서 확인
+        env:
+          LIVE_URL: ${{ steps.pages.outputs.page_url }}${{ inputs.target != 'prod' && format('{0}/', inputs.target) || '' }}
+          LIVE_SERVER: ${{ inputs.target }}
+          LIVE_COMMIT: ${{ steps.pick.outputs.commit }}
+        run: npm run test:live
+
+      - name: 테스트 통과 도장 찍기
+        if: inputs.target == 'test'
+        env: { COMMIT: "${{ steps.pick.outputs.commit }}" }
+        run: |
+          node tools/server.mjs verify _site "$COMMIT"
+          git -C _site add -A
+          git -C _site diff --cached --quiet || git -C _site commit -m "test ok $COMMIT"
+          git -C _site push origin site
