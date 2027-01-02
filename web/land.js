@@ -249,7 +249,7 @@ const FOES = { SCOUT: '정찰병', WARRIOR: '전사', SLINGER: '투석병', ARCH
 const unitEn = k => k.replace(/^BARBARIAN_/, '').toLowerCase().split('_').map(w => w[0].toUpperCase() + w.slice(1)).join(' '), unitKo = k => FOES[k] ? `[${FOES[k]}|${unitEn(k)}]` : unitEn(k), unitJosa = (k, a, b) => unitKo(k) + josa(FOES[k] || '유닛', a, b).slice((FOES[k] || '유닛').length);
 function danger(s, g) {
   const foes = (s.foes || []).map(f => ({ ...f, p: [f.x, f.y], sea: has(g.at([f.x, f.y]), 'w') })), army = s.units.filter(u => !UNARMED.test(u.type)), guards = army.filter(u => u.type !== 'SCOUT'), homes = s.cities.map(c => [c.x, c.y]), at = u => [u.x, u.y];
-  const name = f => `${f.who === 'b' ? '야만인 ' : '적 '}${unitKo(f.type)}`, out = { unit: null, city: null, scout: null, founder: null };
+  const name = f => `${f.who === 'b' ? '야만인 ' : '적 '}${unitKo(f.type)}`, out = { unit: null, city: null, scout: null, founder: null, close: { b: 0, w: 0 } }; // close: 한 도시 둘레에 제일 많이 온 수
   // 혼자 있는 개척자와 건설자: 한 번에 빼앗겨요
   for (const u of s.units.filter(x => x.founds || x.type === 'BUILDER').sort((a, b) => b.founds - a.founds)) {
     const p = at(u), near = foes.filter(f => !f.sea && f.type !== 'SCOUT' && g.dist(f.p, p) <= (RIDES.test(f.type) ? 4 : 3)).sort((a, b) => g.dist(a.p, p) - g.dist(b.p, p))[0];
@@ -263,6 +263,7 @@ function danger(s, g) {
   let worst = 0;
   for (const c of s.cities) {
     const p = [c.x, c.y], near = foes.filter(f => f.type !== 'SCOUT' && g.dist(f.p, p) <= 4 && (!f.sea || f.ranged || g.dist(f.p, p) < 2)), mine = guards.filter(u => g.dist(at(u), p) <= 2); if (!near.length) continue;
+    for (const k of ['b', 'w']) out.close[k] = Math.max(out.close[k], near.filter(f => f.who === k).length);
     const bad = near.length - mine.length + (near.some(f => f.who === 'w') ? 1 : 0), v = bad * 2 + near.length; if (out.city && v <= worst) continue; worst = v;
     const kinds = {}; for (const f of near) kinds[name(f)] = (kinds[name(f)] || 0) + 1;
     const shooter = guards.filter(u => SHOOTS.test(u.type)).sort((a, b) => g.dist(at(a), p) - g.dist(at(b), p))[0], close = guards.filter(u => g.dist(at(u), p) > 2).sort((a, b) => g.dist(at(a), p) - g.dist(at(b), p))[0], how = [];

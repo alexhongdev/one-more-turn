@@ -443,6 +443,37 @@ test('연결 점검은 그 확장팩에 없는 것을 못 읽었다고 하지 �
   for (const part of mod.split(/local add = asker\("/).slice(1)) { const p = part.match(/^\w+/)[0]; names.push(...[...part.split('listIfNew')[0].matchAll(/\badd\("(\w+)"/g)].map(m => p + '.' + m[1])); }
   expect(names.length).toBeGreaterThan(40); const lost = []; for (const n of names) if (!Object.values((await run({ ...s, errors: [n + ' x'] }))[0]).some(x => x.how === 'bad')) lost.push(n); expect(lost).toEqual([]);
 });
+test('상황 카드가 맞는 때에만, 급한 것부터 뜬다', async ({ page }) => {
+  await page.goto(AT.prod);
+  const r = await page.evaluate(() => {
+    const base = { turn: 30, cities: 2, gold: 50, goldPer: 5, making: [], built: {}, towns: [{ name: 'A', x: 1, y: 1 }], needs: {} }, close = (b, w) => ({ danger: { close: { b, w } } }), ids = (g, o) => cardsNow({ ...base, ...g }, o).map(x => x.id), policy = { free: true, newgov: true, govs: ['CHIEFDOM', 'OLIGARCHY'] };
+    const era = { score: 5, dark: 11, golden: 20, left: 9 };
+    return {
+      unknown: CARD_WHEN.filter(([id]) => !CARDS.some(c => c.id === id)).length, twice: CARD_WHEN.length - new Set(CARD_WHEN.map(x => x[0])).size,
+      calm: ids({}), csv: ids({ gold: null, goldPer: null, needs: undefined, towns: undefined }), one: ids({}, { land: close(1, 0) }), many: ids({ goldPer: -2 }, { land: close(3, 1) }), scout: ids({}, { land: { danger: { scout: {} } } }),
+      town: ids({ sad: [{ name: 'A', amenity: -2 }], full: [{ name: 'A', pop: 5, housing: 5 }] }), base: ids({ needs: { era } }, { ed: 'base' }), dark: ids({ needs: { era } }), settler: [ids({ settlers: 1 }), ids({ settlers: 1 }, { land: close(0, 0) }), ids({ built: { UNIT_SETTLER: 2 } }), ids({ built: { UNIT_SETTLER: 1 } })],
+      gov: ids({ policy }), wait: ids({ policy: { ...policy, free: false, newgov: false } }), place: ids({}, { land: { ...close(0, 0), places: [{ x: 1, y: 1 }] } }), needs: ids({ needs: { envoy: 1, trade: 1 } }), alone: ids({ cities: 1, needs: { trade: 1 } }),
+      slow: [ids({ making: [{ city: 'A', item: 'X', left: 30 }] }), ids({ making: [{ city: 'A', item: 'X', left: 30 }] }, { r: 3 }), ids({ making: [{ city: 'A', item: 'X', left: null }] })],
+      forget: [forgetCards({ gold: 5, policy: 5 }, [], 14), forgetCards({ gold: 5, policy: 5 }, [], 15), forgetCards({ gold: 5 }, [{ id: 'gold' }], 40), forgetCards({ gold: 5 }, [], 15, 3)],
+    };
+  });
+  expect(r).toEqual({ unknown: 0, twice: 0, calm: [], csv: [], one: [], many: ['attacked', 'barbs', 'gold'], scout: ['barbscout'], town: ['amen', 'grow'], base: [], dark: ['dark'], settler: [['where'], [], ['where'], []], gov: ['gov', 'policy'], wait: [], place: ['which'], needs: ['envoy', 'trade'], alone: [], slow: [['prod'], [], []],
+    forget: [{ gold: 5, policy: 5 }, { policy: 5 }, { gold: 5 }, { gold: 5 }] });
+});
+test('상황 카드는 추천 아래에 하나만 접혀서 나오고, 읽는 동안 안 닫히고, 읽으면 다음 것으로 넘어간다', async ({ page }) => {
+  await overlay(page); const fit = page.locator('#fit'), sad = { ...HOME, name: '<i>A</i>', amenity: -2 }, send = async w => page.evaluate(s => window.sendLand(s), w && await see({ ...LAND, civ: 'KOREA', ...w })), me = (c, more) => ({ me: { cities: [c, TWO[1]], tech: 'TECH_MINING', gold: 50, goldPer: 5, ...more } });
+  await send({ turn: 40, ...me(HOME) }); await expect(page.locator('#live')).toBeVisible(); await expect(fit).toHaveCount(0);
+  await send({ turn: 41, ...me(sad, { goldPer: -3 }) }); await expect(fit.locator('details')).toHaveCount(1); await expect(fit.locator('summary')).toContainText('골드가 마이너스'); await expect(fit.locator('ol')).toBeHidden();
+  await fit.locator('summary').click(); await expect(fit).toContainText('턴마다 -3씩'); await expect(fit.locator('ol')).toBeVisible(); expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  // 읽는 중에 턴이 넘어가고 상황이 끝나도 그대로 있어요. 접으면 다음 카드로 넘어가요
+  await send({ turn: 42, ...me(sad) }); await expect(page.locator('#live h2')).toContainText('42턴'); await expect(fit.locator('ol')).toBeVisible(); await expect(fit).toContainText('골드가 마이너스');
+  await fit.locator('summary').click(); await expect(fit.locator('ol')).toBeHidden(); await send({ turn: 43, ...me(sad, { goldPer: -3 }) }); await expect(fit.locator('summary')).toContainText('쾌적도'); await expect(fit.locator('details')).not.toHaveAttribute('open', '');
+  await page.click('nav a[href="#cards"]'); await expect(page.locator('#fits details')).toHaveCount(2); await page.locator('#fits summary').nth(1).click(); await expect(page.locator('#fits .seen').nth(1)).toContainText('<i>A</i>의 쾌적도');
+  await page.click('nav a[href="#guide"]'); await send({ turn: 44, ...me(sad, { goldPer: -3 }) }); await expect(page.locator('#live h2')).toContainText('44턴'); await expect(fit).toHaveCount(0); // 둘 다 읽었어요
+  // 저장한 판을 다시 불러와도 기억하고, 새 판에서는 처음부터예요
+  await send(null); await page.click('nav a[href="#guide"]'); await send({ turn: 44, ...me(sad, { goldPer: -3 }) }); await expect(page.locator('#live h2')).toContainText('44턴'); await expect(fit).toHaveCount(0);
+  await send({ turn: 1, civ: 'ROME', ...me(HOME, { goldPer: -3 }) }); await expect(fit.locator('summary')).toContainText('골드가 마이너스');
+});
 test('모드 없이도 길을 보고 직접 체크할 수 있다', async ({ page }) => {
   await page.goto(AT.prod + '#victory'); await page.click('[data-goal=sci]'); await page.click('nav a[href="#guide"]');
   const way = page.locator('.way'); await expect(way.locator('h2')).toContainText('과학 승리까지 가는 길'); await expect(way.locator('details[open]')).toHaveCount(1); await expect(way.locator('details[open]')).toContainText('도시를 5개까지');
