@@ -223,3 +223,6 @@ html.mini{opacity:var(--clear,1)}
 /* 연결 점검 */
 #check{scroll-margin-top:110px}#check ul{list-style:none;margin:4px 0 8px;padding:0}#check li{padding:8px 0;border-bottom:1px solid var(--line)}#check li b,#check li span{display:block}#check li span{color:var(--soft)}#check summary{cursor:pointer;padding:10px 0;font-weight:600}
 #unread button{border:0;background:none;color:inherit;font:inherit;text-decoration:underline;padding:6px 4px;min-height:32px;cursor:pointer}
+/* 저절로 뜨는 상황 카드 */
+details .seen{margin:0 0 8px;color:inherit;font-weight:600}#live #fit{margin-top:10px;padding-top:8px}#live #fit h3{font-size:14px;color:#c6e0dd;margin:0}#live #fit details{border-bottom:1px solid #ffffff2e}#live #fit summary{padding-top:8px;padding-bottom:10px}#live #fit details p{color:#c6e0dd}#live #fit details .seen{color:#fff}#live #fit ol{list-style:decimal;margin-top:0}#live #fit li{padding:3px 0;border:0}#live #fit .rome{background:#ffffff1c;color:#fff}
+#fits{margin-bottom:28px}

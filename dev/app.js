@@ -10,7 +10,7 @@
   const TABS = ['first', 'guide', 'land', 'victory', 'cards', 'notes', 'setup', 'recap'];
   // 이번 판만의 설정. off 꺼 둔 승리, last 마지막 턴(0 은 모름), from 첫 턴, era 시작 시대, calm 야만인 없음, modes 게임 모드, mp 멀티플레이
   const plain = () => ({ off: [], last: 0, from: 1, era: 'ANCIENT', calm: false, modes: [], mp: false });
-  const fresh = () => ({ turn: 1, speed: 'standard', ed: 'gs', diff: 'chief', goal: '', done: {}, ans: {}, notes: [], draft: '', auto: true, start: {}, step: 0, civ: 'ROME', lang: 'en', seen: '', link: '', kept: null, story: null, old: null, odd: [], check: null, size: '1.0', clear: '1.0', ...plain() });
+  const fresh = () => ({ turn: 1, speed: 'standard', ed: 'gs', diff: 'chief', goal: '', done: {}, ans: {}, notes: [], draft: '', auto: true, start: {}, step: 0, civ: 'ROME', lang: 'en', seen: '', link: '', kept: null, story: null, old: null, odd: [], check: null, cards: {}, size: '1.0', clear: '1.0', ...plain() });
 
   let S = fresh();
   try { S = { ...S, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch (e) {}
@@ -336,10 +336,17 @@
   function cardList() {
     const w = q.trim().toLowerCase().split(/\s+/).filter(Boolean), text = c => nm([c.t, c.key, c.cat, c.why, ...c.do.map(by)].join(' '), true).toLowerCase(); // 영어 이름으로도 찾을 수 있어요
     const hit = CARDS.filter(c => (!c.ed || c.ed.includes(S.ed)) && (!cat || c.cat === cat) && (!w.length || w.every(x => text(c).includes(x))));
-    const card = c => { told = new Set(); return `<details><summary>${nm(c.t)}</summary><ol>${c.do.map(d => `<li>${easy(d)}</li>`).join('')}</ol><p>${easy(c.why)}</p>${c.rome && S.civ === 'ROME' ? `<p class="rome"><b>로마라면</b> ${nm(c.rome)}</p>` : ''}${c.hard && ['hard', 'top'].includes(level()) ? `<p class="rome"><b>${LEVELS[S.diff][0].split(' (')[0]} 난이도라면</b> ${easy(c.hard)}</p>` : ''}</details>`; };
-    return hit.length ? hit.map(card).join('') : `<p>맞는 카드가 없어요. <a href="#notes">메모에 적어 두면</a> 다음에 카드로 만들 수 있어요.</p>`;
+    return hit.length ? hit.map(c => card(c)).join('') : `<p>맞는 카드가 없어요. <a href="#notes">메모에 적어 두면</a> 다음에 카드로 만들 수 있어요.</p>`;
   }
-  const cards = () => `<h2>무슨 일이 생겼어요?</h2>
+  // why 는 저절로 띄운 까닭. 게임에서 온 도시 이름이 들어 있을 수 있어요
+  function card(c, why = '', open = false) {
+    told = new Set(); return `<details data-card="${c.id}" ${open ? 'open' : ''}><summary>${nm(c.t)}</summary>${why ? `<p class="seen">${nm(esc(why))}</p>` : ''}<ol>${c.do.map(d => `<li>${easy(d)}</li>`).join('')}</ol><p>${easy(c.why)}</p>${c.rome && S.civ === 'ROME' ? `<p class="rome"><b>로마라면</b> ${nm(c.rome)}</p>` : ''}${c.hard && ['hard', 'top'].includes(level()) ? `<p class="rome"><b>${LEVELS[S.diff][0].split(' (')[0]} 난이도라면</b> ${easy(c.hard)}</p>` : ''}</details>`;
+  }
+  // 지금 상황에 맞는 카드. 게임과 연결됐을 때만 알아요
+  const fits = () => game && S.auto ? cardsNow(game, { land: landNow, r: rate(), ed: S.ed }) : [];
+  let cardOpen = null; // 추천 아래에서 펼쳐 읽는 중인 카드. 접을 때까지 그대로 둬요
+  const cardTip = () => { if (cardOpen) return cardOpen; return fits().find(x => S.cards[x.id] == null || S.cards[x.id] === game.turn); };
+  const cards = () => `${fits().length ? `<h2>지금 상황에 맞는 카드</h2><div class="grid" id="fits">${fits().map(x => card(x.card, x.why)).join('')}</div>` : ''}<h2>무슨 일이 생겼어요?</h2>
     <input id="q" type="search" placeholder="예: 야만인, 골드, 쾌적도" aria-label="상황 검색" value="${esc(q)}">
     <div class="opts cats">${['', ...CATS].map(c => `<button type="button" data-cat="${c}" aria-pressed="${cat === c}">${c || '전체'}</button>`).join('')}</div>
     <div class="grid" id="hits">${cardList()}</div>`;
@@ -450,11 +457,11 @@
   // 판이 끝났거나(시작 화면, 게임 끔) 아직 안 켰으면 처음 상태로 돌아가요. 메모와 프로그램 설정은 남겨요.
   // 직접 고른 승리와 체크는 잠깐 간직했다가, 저장한 판을 다시 불러오면 돌려줘요.
   function clean() {
-    if (S.seen && S.turn - S.from > 1) S.kept = { civ: S.seen, turn: S.turn, goal: S.goal, done: S.done, near: S.start.near };
+    if (S.seen && S.turn - S.from > 1) S.kept = { civ: S.seen, turn: S.turn, goal: S.goal, done: S.done, near: S.start.near, cards: S.cards };
     pan = null; newGame(); const { civ, speed, diff } = fresh(); S = { ...S, civ, speed, diff, turn: 1, seen: '' }; peek = null; past = {}; eye.tip = {}; eye.land = {};
     save(); top_(); if (['guide', 'land', 'victory'].includes(tab())) location.hash = '#first'; if (tab() !== 'notes') draw();
   }
-  const newGame = () => { S = { ...S, goal: '', done: {}, ans: {}, start: {}, step: 0, ...plain() }; };
+  const newGame = () => { cardOpen = null; S = { ...S, goal: '', done: {}, cards: {}, ans: {}, start: {}, step: 0, ...plain() }; };
   document.addEventListener('input', e => {
     const t = e.target;
     if (t.id === 'turn' && t.value) setTurn(+t.value);
@@ -472,6 +479,12 @@
     if (['size', 'clear'].includes(t.id)) { S[t.id] = t.value; save(); look(); redraw(t.id); }
     if (t.id === 'auto') { S.auto = t.checked; save(); sync(); }
   });
+  // 카드를 펼치면 읽은 걸로 쳐요. 다음 턴부터는 다른 카드에 자리를 내줘요
+  document.addEventListener('toggle', e => {
+    const d = e.target, id = d.dataset?.card; if (!id || !game || !S.auto) return; const here = !!d.closest('#live');
+    if (d.open) { const x = fits().find(y => y.id === id); if (here && cardOpen?.id !== id) cardOpen = x || null; if (x && S.cards[id] == null) { S.cards[id] = game.turn; save(); } }
+    else if (here && d.isConnected && cardOpen?.id === id) cardOpen = null;
+  }, true);
   document.addEventListener('keydown', e => { if (e.key === 'Escape') $('#word').hidden = true; });
   addEventListener('hashchange', () => { $('#word').hidden = true; askReset = false; top_(); draw(); live(); });
 
@@ -510,7 +523,7 @@
     if (GAME && S.auto && !g && (was || S.seen)) clean();
     if (g && S.auto) {
       if (S.seen && S.seen !== g.civ || (g.age ?? g.turn) <= 2 && S.turn - S.from > 2) newGame(); // 새 판을 시작했어요
-      if (!S.seen && S.kept) { const k = S.kept; if (k.civ === g.civ && (g.age ?? g.turn) > 2 && Math.abs(k.turn - g.turn) <= 10) { S.goal = k.goal; S.done = k.done; if (k.near === 0) S.start.near = 0; } S.kept = null; }
+      if (!S.seen && S.kept) { const k = S.kept; if (k.civ === g.civ && (g.age ?? g.turn) > 2 && Math.abs(k.turn - g.turn) <= 10) { S.goal = k.goal; S.done = k.done; S.cards = k.cards || {}; if (k.near === 0) S.start.near = 0; } S.kept = null; }
       if (S.turn !== g.turn) peek = null;
       S.seen = S.civ = g.civ; S.turn = g.turn;
       if (SPEED[g.speed]) S.speed = g.speed;
@@ -527,6 +540,7 @@
     if (S.auto && link?.on && link.turn) S.check = keepCheck(S.check, link, PATCH.version);
     landNow = S.auto && g?.land ? lookAtLand(link, rate()) : null;
     if (g && S.auto) {
+      S.cards = forgetCards(S.cards, fits(), g.turn, rate());
       // 이웃이 가깝다는 건 한 번 알면 안 잊어요. 저장한 판을 불러오면 안개 속 도시는 다시 볼 때까지 안 보이거든요
       if (landNow) { S.start = { ...landNow.start, ...(S.start.near === 0 ? { near: 0 } : {}) }; landToVictory(); }
       STEPS.forEach((x, i) => { if (x.auto?.(g)) S.step = Math.max(S.step, i + 1); });
@@ -600,8 +614,9 @@
     lastTips = tips; box.hidden = !g || !S.auto || !here; oddBox(); if (box.hidden) { box.innerHTML = liveHtml = ''; return; }
     let drew = false; // 지도는 제일 급한 것 하나에만 그려요
     const tip = x => { const map = !drew && x.map; drew ||= !!map; const say = f => f(esc(x.how.replace('{별}', map ? '그림의 별 자리예요. ' : ''))); return `<li><b>${nm(esc(x.t))}</b><span>${say(easy)}</span>${map ? landMap(map) : ''}<span class="soft">${easy(esc(x.why))}</span></li>`; };
+    const list = tips.map(tip).join(''), fit = cardTip();
     const html = `<h2>지금 추천 <small>${+g.turn}턴</small></h2>
-      <ol>${tips.map(tip).join('')}</ol>
+      <ol>${list}</ol>${fit ? `<div id="fit"><h3>더 알아보기</h3>${card(fit.card, fit.why, !!cardOpen)}</div>` : ''}
       <p class="now">${[...g.making.map(m => `${esc(cityName(m.city))}: ${nm(itemName(m.item))}${m.left ? ` ${m.left}턴` : ''}`), ...(g.cities ? [`인구 ${+g.pop}`] : []), ...(g.gold == null ? [] : [`골드 ${+g.gold} (${g.goldPer >= 0 ? '+' : ''}${+g.goldPer})`])].join(' · ')}</p>
       <p class="fit" id="auto-set">${[civName(), LEVELS[S.diff][0].split(' (')[0], `${SPEED[S.speed][0]} 속도`, goalKey() ? `${S.goal === goalKey() ? '노리는' : '추천'} 승리: ${VICTORY[goalKey()].name}` : ''].filter(Boolean).join(' · ')}</p>${link?.on && S.check && checkIds('bad').length ? `<p class="fit" id="unread">게임에서 못 읽은 것이 ${checkIds('bad').length}개 있어요. <button type="button" data-act="tocheck">보기</button></p>` : ''}`;
     if (html !== liveHtml) { box.innerHTML = html; liveHtml = html; }
