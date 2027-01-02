@@ -7,7 +7,7 @@ const { StringDecoder } = require('node:string_decoder');
 const TAG = 'OMT|1|';
 const fresh = on => ({
   on, turn: 0, civ: '', speed: '', diff: '', rules: '', lang: '', w: 0, h: 0, north: 1, odd: 1, gold: null, goldPer: null,
-  mp: false, vic: null, last: 0, first: 1, era: '', calm: false, modes: [], needs: {}, detail: [], spots: [], foes: [], policy: null, ways: { T: {}, C: {} }, win: {}, yields: null, over: null, units: [], cities: [], others: [], rec: [], techs: [], tech: '', civics: [], civic: '', plots: {}, errors: [],
+  mp: false, vic: null, last: 0, first: 1, era: '', calm: false, modes: [], needs: {}, detail: [], spots: [], foes: [], policy: null, ways: { T: {}, C: {} }, win: {}, yields: null, over: null, units: [], cities: [], others: [], rec: [], techs: [], tech: '', civics: [], civic: '', plots: {}, errors: [], got: {},
 });
 const num = t => { const n = parseFloat(t); return Number.isFinite(n) ? n : 0; };
 const items = lines => lines.join(';').split(';').filter(Boolean).map(x => x.split(','));
@@ -77,7 +77,8 @@ const READ = {
     }
   },
   L(s, lines) { for (const [x, y, l] of items(lines)) { const q = s.plots[`${num(x)},${num(y)}`]; if (q) q.l = l; } },
-  X(s, lines) { s.errors = [...s.errors, ...lines].slice(-20); },
+  // 못 읽은 것과 이유. 이름만 오면 이제 읽힌다는 뜻이에요
+  X(s, lines) { for (const l of lines) { const name = l.split(' ')[0]; s.errors = s.errors.filter(e => e.split(' ')[0] !== name); if (l !== name) s.errors.push(l); } s.errors = s.errors.slice(-40); },
 };
 
 // 한 줄씩 먹이면, 한 보고가 끝날 때(E)마다 true 를 돌려줘요.
@@ -98,7 +99,7 @@ function reader() {
       if (!box) return false;
       if (kind !== 'E') { if (READ[kind]) (box.kinds[kind] ||= []).push(text); return false; }
       s ||= fresh(true); s.turn = box.turn;
-      for (const k of 'GMNUCDAVYFRTIKJWHOPLXZ') if (box.kinds[k]) READ[k](s, box.kinds[k]); // 땅(P)을 먼저 읽고 색(L)을 칠해요
+      for (const k of 'GMNUCDAVYFRTIKJWHOPLXZ') if (box.kinds[k]) { READ[k](s, box.kinds[k]); s.got[k] = s.turn; } // 땅(P)을 먼저 읽고 색(L)을 칠해요
       box = null; return true;
     },
   };

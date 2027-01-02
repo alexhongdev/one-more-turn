@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<Mod id="6f0b7c1e-3d52-4a8e-9b61-0e5d2c7a41f3" version="6">
+<Mod id="6f0b7c1e-3d52-4a8e-9b61-0e5d2c7a41f3" version="7">
 	<Properties>
 		<Name>Fate 6 Link</Name>
 		<Teaser>Lets the Fate 6 overlay read the map you have already explored.</Teaser>

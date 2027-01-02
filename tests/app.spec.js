@@ -418,6 +418,31 @@ test('추천이 이상하면 그때 상황을 적어 두고 복사한다. 밖으
   await page.click('[data-act=oddclose]'); await expect(page.locator('#odd')).toHaveText('추천이 이상해요'); for (let i = 0; i < 6; i++) { await page.click('[data-act=odd]'); await page.click('[data-act=oddclose]'); }
   await page.click('nav a[href="#notes"]'); await expect(page.locator('#view')).toContainText('이상했던 추천 5개'); await page.click('[data-act=oddall]'); await expect(page.locator('#msg')).toContainText('복사했어요'); await page.click('[data-act=oddclear]'); await expect(page.locator('#view')).not.toContainText('이상했던 추천'); expect(out).toEqual([]);
 });
+test('연결 점검: 읽은 것, 못 읽은 것, 아직인 것을 저절로 모으고, 게임을 꺼도 남는다', async ({ page }) => {
+  await overlay(page); await page.evaluate(() => { window.copied = []; Object.defineProperty(navigator, 'clipboard', { value: { writeText: t => { window.copied.push(t); return Promise.resolve(); } } }); });
+  const s = await see({ ...LAND, turn: 5, me: { cities: [HOME], units: [SETTLER], tech: 'TECH_MINING', needs: { routes: [2, 1] } } }), send = x => page.evaluate(v => window.sendLand(v), x), box = page.locator('#check');
+  await send(s); await expect(page.locator('#live')).toBeVisible(); await expect(page.locator('#unread')).toHaveCount(0);
+  await page.click('#win [data-win=setup]'); await expect(box).toContainText('지금까지 못 읽은 것은 없어요'); await expect(box.locator('details').nth(0)).toContainText('보낼 사절'); await expect(box.locator('details').nth(1)).toContainText('빈 교역로'); await expect(box.locator('details').nth(1)).not.toContainText('보낼 사절');
+  // 못 읽은 것이 생기면 추천 아래에 알려 주고, 누르면 그 자리로 가요
+  await page.click('nav a[href="#guide"]'); await send({ ...s, turn: 6, errors: ['needs.envoy <b>no</b>', 'detail.spots x'] }); await expect(page.locator('#unread')).toContainText('2개'); await page.click('[data-act=tocheck]'); await expect(box.locator('h3')).toBeInViewport(); expect(await page.evaluate(() => { const h = document.querySelector('#check h3').getBoundingClientRect(); return document.elementFromPoint(h.left + 5, h.top + 5)?.closest('#check') !== null; })).toBe(true); // 위쪽 막대에 안 가려요
+  await expect(box.locator('> ul li')).toHaveText([/특수지구 자리/, /보낼 사절/]); expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  await send(null); await page.reload(); await page.goto(AT.prod + '#setup'); await expect(box).toContainText('2개는 못 읽었어요');
+  await page.evaluate(() => { window.copied = []; Object.defineProperty(navigator, 'clipboard', { value: { writeText: t => { window.copied.push(t); return Promise.resolve(); } } }); }); await page.click('[data-act=checkcopy]'); await expect(page.locator('#checkmsg')).toContainText('복사했어요');
+  const [head, data] = (await page.evaluate(() => window.copied[0])).split('\n'); expect(head).toContain('[운명6 연결 점검] 6턴'); expect(JSON.parse(data)).toMatchObject({ bad: { envoy: { turn: 6, why: 'needs.envoy <b>no</b>' } }, ok: { trade: { turn: 5 } }, rules: 'gs' });
+  // 다음 판에서 읽히면 저절로 사라져요
+  await send({ ...s, turn: 7 }); await expect(box).toContainText('지금까지 못 읽은 것은 없어요');
+});
+test('연결 점검은 그 확장팩에 없는 것을 못 읽었다고 하지 않고, 모드가 적는 이름을 빠짐없이 안다', async ({ page }) => {
+  await page.goto(AT.prod); const s = await see({ ...LAND, me: { units: [SETTLER] } }), run = (x, old) => page.evaluate(([v, o]) => [checkLink(v), keepCheck(o, v, '1')], [x, old]);
+  const [base] = await run({ ...s, rules: 'base', errors: ['needs.gov x', 'needs.era x', 'progress.dip x', 'progress.light x'] }); expect(Object.values(base).filter(x => x.how === 'bad')).toEqual([]); expect(base.gov).toBeUndefined();
+  const [all] = await run({ ...s, errors: ['needs x', 'detail x'] }); expect(Object.keys(all).filter(k => all[k].how === 'bad')).toEqual(['can', 'spots', 'trade', 'envoy', 'gov', 'god', 'era']);
+  expect((await run({ ...s, errors: ['detail.spots x'] }))[0].can.how).not.toBe('bad');
+  const [, kept] = await run({ ...s, turn: 9 }, { ok: { trade: { turn: 3 } }, bad: { units: { turn: 3 } } }); expect(kept.ok.trade.turn).toBe(3); expect(kept.ok.units.turn).toBe(9); expect(kept.bad).toEqual({});
+  // 모드가 못 읽었다고 적을 수 있는 이름은 모두 어느 한 줄에 나와야 해요
+  const mod = require('./fake-game.js').MOD.replace(/--.*$/gm, ''), names = [...mod.matchAll(/section\("(\w+)", report/g)].map(m => m[1]).concat([...mod.matchAll(/(?:note|ask)\("([\w.]+)",/g)].map(m => m[1]));
+  for (const part of mod.split(/local add = asker\("/).slice(1)) { const p = part.match(/^\w+/)[0]; names.push(...[...part.split('listIfNew')[0].matchAll(/\badd\("(\w+)"/g)].map(m => p + '.' + m[1])); }
+  expect(names.length).toBeGreaterThan(40); const lost = []; for (const n of names) if (!Object.values((await run({ ...s, errors: [n + ' x'] }))[0]).some(x => x.how === 'bad')) lost.push(n); expect(lost).toEqual([]);
+});
 test('모드 없이도 길을 보고 직접 체크할 수 있다', async ({ page }) => {
   await page.goto(AT.prod + '#victory'); await page.click('[data-goal=sci]'); await page.click('nav a[href="#guide"]');
   const way = page.locator('.way'); await expect(way.locator('h2')).toContainText('과학 승리까지 가는 길'); await expect(way.locator('details[open]')).toHaveCount(1); await expect(way.locator('details[open]')).toContainText('도시를 5개까지');

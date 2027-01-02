@@ -28,7 +28,7 @@
 --   T current tech     K known techs     I current civic   J known civics
 --   W next step towards a tech or civic, as in the game's own trees
 --   Z the game was won or lost
---   X something could not be read, and why
+--   X something could not be read, and why. Only the name: it can be read again
 -- A kind is left out of a report when nothing changed since the last one.
 -- ===========================================================================
 
@@ -104,14 +104,38 @@ local function listIfNew(kind, items)
 	end
 end
 
--- One part of a report. A part that fails is reported and does not stop the rest.
-local function section(name, fn, me)
-	local ok, err = pcall(fn, me)
-	local text = ok and "" or name .. " " .. string.sub(clean(err), 1, 200)
-	if not ok and m_last["X" .. name] ~= text then
-		out("X", text)
+-- Prints a problem once, and its name alone once it is gone. No problem: err is nil.
+local function note(name, err)
+	local text = err == nil and "" or name .. " " .. string.sub(clean(err), 1, 200)
+	if (m_last["X" .. name] or "") ~= text then
+		out("X", text == "" and name or text)
 	end
 	m_last["X" .. name] = text
+end
+
+-- Like pcall, for the first value only, and a failure is noted.
+local function ask(name, fn, ...)
+	local ok, value = pcall(fn, ...)
+	note(name, not ok and tostring(value) or nil)
+	if ok then
+		return value
+	end
+	return nil
+end
+
+-- One part of a report. A part that fails is reported and does not stop the rest.
+local function section(name, fn, me)
+	ask(name, fn, me)
+end
+
+-- Gathers key=value facts. One that fails is noted as part.key, the rest go on.
+local function asker(part, facts)
+	return function(key, fn)
+		local value = ask(part .. "." .. key, fn)
+		if value ~= nil then
+			facts[#facts + 1] = key .. "=" .. clean(value)
+		end
+	end
 end
 
 -- A value that may be missing in some versions of the game.
@@ -138,12 +162,7 @@ end
 local function reportGame(me)
 	local config = PlayerConfigurations[me]
 	local facts = {}
-	local function add(key, fn)
-		local value = try(fn, nil)
-		if value ~= nil then
-			facts[#facts + 1] = key .. "=" .. clean(value)
-		end
-	end
+	local add = asker("game", facts)
 	add("civ", function() return config:GetCivilizationTypeName() end)
 	add("leader", function() return config:GetLeaderTypeName() end)
 	add("speed", function() return GameInfo.GameSpeeds[GameConfiguration.GetGameSpeedType()].GameSpeedType end)
@@ -209,12 +228,7 @@ end
 local function reportNeeds(me)
 	local player = Players[me]
 	local facts = {}
-	local function add(key, fn)
-		local value = try(fn, nil)
-		if value ~= nil then
-			facts[#facts + 1] = key .. "=" .. clean(value)
-		end
-	end
+	local add = asker("needs", facts)
 	add("trade", function()
 		local trade = player:GetTrade()
 		local free = trade:GetOutgoingRouteCapacity() - trade:GetNumOutgoingRoutes()
@@ -235,7 +249,10 @@ local function reportNeeds(me)
 	end)
 	-- score, score that avoids a dark age, score for a golden age, turns left (at least)
 	add("era", function()
-		local eras = Game.GetEras()
+		local eras = Game.GetEras ~= nil and Game.GetEras() or nil
+		if eras == nil then
+			return nil -- the base game has no era score
+		end
 		if eras:GetCurrentEra() == eras:GetFinalEra() then
 			return nil
 		end
@@ -287,16 +304,22 @@ end
 
 -- name key,name on screen,x,y,population,housing,spare amenities,1 if capital,making,turns left
 local function reportCities(me)
-	local items = {}
+	local items, problem = {}, nil
 	for _, city in Players[me]:GetCities():Members() do
+		local ok, now = pcall(making, city)
+		if not ok then
+			problem = problem or tostring(now)
+			now = ""
+		end
 		local growth = city:GetGrowth()
 		local capital = city:IsCapital() and "1" or "0"
 		items[#items + 1] = table.concat({
 			clean(city:GetName()), clean(Locale.Lookup(city:GetName())), city:GetX(), city:GetY(), city:GetPopulation(),
 			short(growth:GetHousing()), short(growth:GetAmenities() - growth:GetAmenitiesNeeded()), capital,
-			try(function() return making(city) end, ""),
+			now,
 		}, ",")
 	end
+	note("cities.making", problem)
 	listIfNew("C", items)
 end
 
@@ -356,7 +379,7 @@ local function reportDetail(me)
 	if not m_cityDirty then
 		return
 	end
-	local all, items, places = goods(), {}, {}
+	local all, items, places, problem = goods(), {}, {}, nil
 	for _, city in Players[me]:GetCities():Members() do
 		local has, can = {}, {}
 		local districts, buildings, queue = city:GetDistricts(), city:GetBuildings(), city:GetBuildQueue()
@@ -370,7 +393,12 @@ local function reportDetail(me)
 			if districts:HasDistrict(item.row.Index, true) then
 				has[#has + 1] = item.text
 			elseif start(item) then
-				places[#places + 1] = try(function() return spots(me, city, item) end, nil)
+				local ok, place = pcall(spots, me, city, item)
+				if ok then
+					places[#places + 1] = place
+				else
+					problem = problem or tostring(place)
+				end
 			end
 		end
 		for _, item in ipairs(all.buildings) do
@@ -380,6 +408,7 @@ local function reportDetail(me)
 		items[#items + 1] = city:GetX() .. "," .. city:GetY() .. "," .. table.concat(has, " ") .. "," .. table.concat(can, " ")
 	end
 	m_cityDirty = false
+	note("detail.spots", problem)
 	listIfNew("D", items)
 	listIfNew("A", places)
 end
@@ -389,12 +418,7 @@ local function reportProgress(me)
 	local player = Players[me]
 	local stats = player:GetStats()
 	local facts = {}
-	local function add(key, fn)
-		local value = try(fn, nil)
-		if value ~= nil then
-			facts[#facts + 1] = key .. "=" .. clean(value)
-		end
-	end
+	local add = asker("progress", facts)
 	add("done", function()
 		local done = {}
 		for _, item in ipairs(goods().projects) do
@@ -432,10 +456,10 @@ end
 
 local function reportYields(me)
 	local player = Players[me]
-	local function rate(fn)
-		return short(try(fn, 0))
+	local function rate(key, fn)
+		return short(ask("yields." .. key, fn) or 0)
 	end
-	listIfNew("Y", { rate(function() return player:GetTechs():GetScienceYield() end) .. "," .. rate(function() return player:GetCulture():GetCultureYield() end) .. "," .. rate(function() return player:GetReligion():GetFaithYield() end) })
+	listIfNew("Y", { rate("sci", function() return player:GetTechs():GetScienceYield() end) .. "," .. rate("cul", function() return player:GetCulture():GetCultureYield() end) .. "," .. rate("fai", function() return player:GetReligion():GetFaithYield() end) })
 end
 
 -- Only where they stand, and only once this player has them in sight. A city
@@ -573,12 +597,12 @@ local function reportWays(me)
 		end
 	end
 	local techs, culture = Players[me]:GetTechs(), Players[me]:GetCulture()
-	pcall(function()
+	ask("ways.T", function()
 		ways("T", WAY_TECHS, GameInfo.Technologies, "TECH_", "TechnologyType",
 			function(i) return techs.IsTechRevealed == nil or techs:IsTechRevealed(i) end, function(i) return techs:HasTech(i) end,
 			function(hash) return techs:GetResearchPath(hash) end, function(i) return techs:CanResearch(i) end)
 	end)
-	pcall(function()
+	ask("ways.C", function()
 		ways("C", WAY_CIVICS, GameInfo.Civics, "CIVIC_", "CivicType",
 			function(i) return culture.IsCivicRevealed == nil or culture:IsCivicRevealed(i) end, function(i) return culture:HasCivic(i) end,
 			function(hash) return culture:GetCivicPath(hash) end, function(i) return culture:CanProgress(i) end)

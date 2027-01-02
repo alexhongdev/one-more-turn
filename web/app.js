@@ -10,7 +10,7 @@
   const TABS = ['first', 'guide', 'land', 'victory', 'cards', 'notes', 'setup', 'recap'];
   // 이번 판만의 설정. off 꺼 둔 승리, last 마지막 턴(0 은 모름), from 첫 턴, era 시작 시대, calm 야만인 없음, modes 게임 모드, mp 멀티플레이
   const plain = () => ({ off: [], last: 0, from: 1, era: 'ANCIENT', calm: false, modes: [], mp: false });
-  const fresh = () => ({ turn: 1, speed: 'standard', ed: 'gs', diff: 'chief', goal: '', done: {}, ans: {}, notes: [], draft: '', auto: true, start: {}, step: 0, civ: 'ROME', lang: 'en', seen: '', link: '', kept: null, story: null, old: null, odd: [], size: '1.0', clear: '1.0', ...plain() });
+  const fresh = () => ({ turn: 1, speed: 'standard', ed: 'gs', diff: 'chief', goal: '', done: {}, ans: {}, notes: [], draft: '', auto: true, start: {}, step: 0, civ: 'ROME', lang: 'en', seen: '', link: '', kept: null, story: null, old: null, odd: [], check: null, size: '1.0', clear: '1.0', ...plain() });
 
   let S = fresh();
   try { S = { ...S, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch (e) {}
@@ -369,7 +369,7 @@
     <div class="field"><label for="speed">게임 속도</label>${pick('speed', SPEED, S.speed)}<p class="hint">속도에 맞춰 길잡이의 턴 구간이 자동으로 바뀌어요.</p></div>
     <div class="field"><label for="diff">난이도</label>${pick('diff', LEVELS, S.diff)}<p class="hint">난이도가 높을수록 수비를 먼저 추천해요.</p></div>
     <fieldset class="field"><legend>켜 둔 승리</legend><p class="hint">게임을 만들 때 끈 승리는 여기서도 꺼요. 추천에서 빠져요.</p>${Object.entries(VICTORY).filter(([, v]) => !v.only || v.only === S.ed).map(([k, v]) => `<label class="check"><input type="checkbox" id="v-${k}" data-vic="${k}" ${S.off.includes(k) ? '' : 'checked'}> ${v.name}</label>`).join('')}</fieldset>
-    ${GAME ? `<div class="field"><label class="check"><input type="checkbox" id="auto" ${S.auto ? 'checked' : ''}> 게임 기록을 읽어서 자동으로 추천하기</label><p class="hint">내 문명과 내 도시 기록만 써요. 단축키: Ctrl+Shift+H 숨기기와 보이기, Ctrl+Shift+J 클릭 통과. 맥은 Ctrl 대신 Command예요.</p></div>${linkBox(true)}` : ''}
+    ${GAME ? `<div class="field"><label class="check"><input type="checkbox" id="auto" ${S.auto ? 'checked' : ''}> 게임 기록을 읽어서 자동으로 추천하기</label><p class="hint">내 문명과 내 도시 기록만 써요. 단축키: Ctrl+Shift+H 숨기기와 보이기, Ctrl+Shift+J 클릭 통과. 맥은 Ctrl 대신 Command예요.</p></div>${linkBox(true)}${checkBox()}` : ''}
     <div class="field"><h3>첫 판 추천 설정</h3><p>로마(트라야누스), 난이도 족장 또는 대장군, 판게아 맵, 소형 크기, 보통 속도예요.</p></div>
     <div class="field"><h3>새 판 시작</h3><p class="hint">턴, 체크, 승리 선택과 답을 비워요. 메모는 남아요.</p>
     <div class="row" style="margin-top:10px">${askReset ? '<button type="button" class="main" data-act="reset">네, 비울게요</button><button type="button" data-act="noreset">취소</button>' : '<button type="button" data-act="askreset">새 판 시작</button>'}</div></div>
@@ -389,6 +389,8 @@
     if (d.w) { $('#word b').textContent = d.w + (S.lang === 'en' ? ` (${WORD[d.w][2]})` : ''); $('#word span').textContent = WORD[d.w][1]; $('#word').hidden = false; e.preventDefault(); }
     if (d.act === 'update') GAME?.update?.('install');
     if (d.act === 'odd') odd();
+    if (d.act === 'tocheck') { addEventListener('hashchange', () => $('#check')?.scrollIntoView({ block: 'start' }), { once: true }); location.hash = '#setup'; }
+    if (d.act === 'checkcopy') copyOut(checkText()).then(ok => { const p = $('#checkmsg'); if (p) p.textContent = ok ? '복사했어요. Claude에게 붙여 넣어 주세요.' : '복사가 막혔어요. 한 번 더 눌러 봐요.'; });
     if (d.act === 'oddclose') { oddOpen = false; $('#odd').innerHTML = ''; oddBox(); }
     if (d.act === 'oddcopy') copyOut(oddText(S.odd.slice(0, 1))).then(ok => { const p = $('#odd .soft'); if (p) p.textContent = ok ? '복사했어요. Claude에게 붙여 넣어 주세요.' : '복사가 막혔어요. 메모 탭에서 다시 눌러 봐요.'; });
     if (d.act === 'oddall') copyOut(oddText(S.odd)).then(ok => { $('#msg').textContent = ok ? '복사했어요. Claude에게 붙여 넣어 주세요.' : '복사가 막혔어요. 한 번 더 눌러 봐요.'; });
@@ -522,6 +524,7 @@
       if (s !== S.story && S.story?.rows?.length >= 10) S.old = S.story;
       S.story = s; if (s.end && !ended) { save(); if (GAME) location.hash = '#recap'; } // 판이 끝났어요
     }
+    if (S.auto && link?.on && link.turn) S.check = keepCheck(S.check, link, PATCH.version);
     landNow = S.auto && g?.land ? lookAtLand(link, rate()) : null;
     if (g && S.auto) {
       // 이웃이 가깝다는 건 한 번 알면 안 잊어요. 저장한 판을 불러오면 안개 속 도시는 다시 볼 때까지 안 보이거든요
@@ -574,6 +577,19 @@
   }
   const oddList = () => S.odd.length ? `<h3 class="gap">이상했던 추천 ${S.odd.length}개</h3><p class="soft">복사해서 Claude에게 붙여 넣으면 원인을 찾아 고칠 수 있어요. 게임 상황만 들어 있고, 밖으로 저절로 보내지 않아요.</p><div class="row"><button type="button" class="main" data-act="oddall">전부 복사</button><button type="button" data-act="oddclear">지우기</button></div><ul class="notes">${S.odd.map(x => `<li><b>${+x.turn}턴</b><span>${esc(x.say || '설명 없음')}</span></li>`).join('')}</ul>` : '';
 
+  // ── 연결 점검: 무엇을 읽었고 무엇을 못 읽었는지. 저절로 모으고, 밖으로 보내지 않아요 ──
+  const checkIds = how => { const c = S.check; return Object.keys(CHECKS).filter(id => (!CHECKS[id][4] || CHECKS[id][4].includes(c.rules)) && (c.bad[id] ? 'bad' : c.ok[id] ? 'ok' : 'wait') === how); };
+  const checkText = () => `[운명6 연결 점검] ${S.check.turn}턴. 읽음 ${checkIds('ok').length}, 못 읽음 ${checkIds('bad').length}, 아직 ${checkIds('wait').length}\n${JSON.stringify({ ...S.check, wait: checkIds('wait'), server: ENV.name })}`;
+  function checkBox() {
+    if (!S.check) return '';
+    const [ok, bad, wait] = ['ok', 'bad', 'wait'].map(checkIds), list = (ids, say) => `<ul>${ids.map(id => `<li><b>${CHECKS[id][0]}</b><span>${say(id)}</span></li>`).join('')}</ul>`;
+    return `<div class="field" id="check"><h3>연결 점검</h3><p>${ok.length + bad.length + wait.length}개 중 ${ok.length}개를 게임에서 읽었어요.${bad.length ? ` <b>${bad.length}개는 못 읽었어요.</b>` : ' 지금까지 못 읽은 것은 없어요.'}</p>
+      ${bad.length ? list(bad, id => `${+S.check.bad[id].turn}턴에 못 읽었어요. 이 추천은 안 나오거나 틀릴 수 있어요.`) : ''}
+      ${wait.length ? `<details><summary>아직 볼 일이 없었던 것 ${wait.length}개</summary>${list(wait, id => CHECKS[id][3])}</details>` : ''}
+      ${ok.length ? `<details><summary>읽은 것 ${ok.length}개</summary>${list(ok, id => `${+S.check.ok[id].turn}턴에 처음 읽었어요`)}</details>` : ''}
+      <div class="row"><button type="button" ${bad.length ? 'class="main" ' : ''}data-act="checkcopy">점검 결과 복사</button></div><p class="hint" id="checkmsg" role="status">게임만 하면 저절로 채워져요. 읽었는지만 보고, 숫자가 게임 화면과 똑같은지는 확인하지 못해요.</p></div>`;
+  }
+
   function live() {
     const here = ['first', 'guide'].includes(tab()), g = game; told = new Set();
     $('#linkbox').innerHTML = (here && up.state === 'ready' && !up.game && !g ? `<div class="linkbox"><h3>새 버전이 준비됐어요</h3><p>게임을 안 할 때 저절로 바뀌어요. 지금 바꿔도 돼요.</p><div class="row"><button type="button" class="main" data-act="update">지금 바꾸기</button></div></div>` : '') + (here && S.auto ? linkBox() : '');
@@ -587,7 +603,7 @@
     const html = `<h2>지금 추천 <small>${+g.turn}턴</small></h2>
       <ol>${tips.map(tip).join('')}</ol>
       <p class="now">${[...g.making.map(m => `${esc(cityName(m.city))}: ${nm(itemName(m.item))}${m.left ? ` ${m.left}턴` : ''}`), ...(g.cities ? [`인구 ${+g.pop}`] : []), ...(g.gold == null ? [] : [`골드 ${+g.gold} (${g.goldPer >= 0 ? '+' : ''}${+g.goldPer})`])].join(' · ')}</p>
-      <p class="fit" id="auto-set">${[civName(), LEVELS[S.diff][0].split(' (')[0], `${SPEED[S.speed][0]} 속도`, goalKey() ? `${S.goal === goalKey() ? '노리는' : '추천'} 승리: ${VICTORY[goalKey()].name}` : ''].filter(Boolean).join(' · ')}</p>`;
+      <p class="fit" id="auto-set">${[civName(), LEVELS[S.diff][0].split(' (')[0], `${SPEED[S.speed][0]} 속도`, goalKey() ? `${S.goal === goalKey() ? '노리는' : '추천'} 승리: ${VICTORY[goalKey()].name}` : ''].filter(Boolean).join(' · ')}</p>${link?.on && S.check && checkIds('bad').length ? `<p class="fit" id="unread">게임에서 못 읽은 것이 ${checkIds('bad').length}개 있어요. <button type="button" data-act="tocheck">보기</button></p>` : ''}`;
     if (html !== liveHtml) { box.innerHTML = html; liveHtml = html; }
   }
 

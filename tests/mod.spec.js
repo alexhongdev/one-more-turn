@@ -129,6 +129,15 @@ test('게임 기능 하나가 없어도 나머지는 적고, 이유를 남긴다
   const r = reader(), lines = await g.lines(); lines.forEach(l => r.line(l));
   expect(r.state.gold).toBe(99); expect(r.state.errors.join()).toContain('lens');
 });
+test('작은 것 하나를 못 읽어도 말없이 넘어가지 않고, 한 번만 적고, 다시 읽히면 지운다', async () => {
+  const c = { ...seoul, has: [], can: ['DISTRICT_SEOWON'], spots: { DISTRICT_SEOWON: [[10, 5, 4]] } }, w = o => world({ ...start, ...o, me: { ...start.me, cities: [c], needs: { routes: [2, 1], envoys: 1 } } });
+  const g = await play(w({})), r = reader(), feed = async () => { const l = await g.lines(); l.forEach(x => r.line(x)); return l; }; await feed(); expect(r.state.errors).toEqual([]); expect(r.state.got).toMatchObject({ G: 1, N: 1, H: 1, O: 1 });
+  await g.run('REAL = { Players, Map.GetCityPlots, Game.IsVictoryEnabled } Map.GetCityPlots = nil Game.IsVictoryEnabled = nil Players = setmetatable({}, { __index = function(_, id) local p = REAL[1][id] if p and id == 0 then p.GetInfluence = nil p.GetTechs = function() error("gone|;now") end end return p end })');
+  await g.change(w({ turn: 2 })); await feed(); const names = r.state.errors.map(e => e.split(' ')[0]).sort();
+  expect(names).toEqual(['detail.spots', 'game.vic', 'needs.envoy', 'techs', 'ways', 'yields.sci']); expect(r.state.needs).toMatchObject({ trade: 1, envoy: 0 }); expect(r.state.detail[0].can).toEqual({ CAMPUS: 'SEOWON' });
+  await g.change(w({ turn: 3 })); expect((await feed()).map(l => l.split('|')[2])).toEqual(['B', 'E']);
+  await g.run('Players, Map.GetCityPlots, Game.IsVictoryEnabled = REAL[1], REAL[2], REAL[3]'); await g.change(w({ turn: 4 })); await feed(); expect(r.state.errors).toEqual([]); expect(r.state.needs.envoy).toBe(1); expect(r.state.vic).toHaveLength(6);
+});
 test('한 줄이 너무 길지 않고, 넓은 땅도 빠짐없이 읽는다', async () => {
   const g = await play(world({ rows: Array(30).fill('p'.repeat(44)), see: [[20, 15, 30]], me: start.me })), lines = await g.lines(), r = reader(); lines.forEach(l => r.line(l));
   expect(Math.max(...lines.map(l => l.length))).toBeLessThan(1200);
